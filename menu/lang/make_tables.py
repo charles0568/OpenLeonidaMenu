@@ -68,13 +68,14 @@ def write_table(name: str, variable: str) -> None:
     lines += [f'    {quoted(text)} "\\0"' for _, _, text in whole]
     lines[-1] += ";"
     lines += ["", "constexpr ol::TranslatedPattern patterns[] = {"]
-    lines += [f"    {{{quoted(source)}, {quoted(text)}}}," for source, text in patterns]
+    lines += [f"    {{.from = {quoted(source)}, .to = {quoted(text)}}}," for source, text in patterns]
     lines += [
         "};",
         "",
         "} // namespace",
         "",
-        f"const ol::Translation {variable} = {{keys, places, letters, patterns}};",
+        f"constexpr ol::Translation {variable} = {{"
+        ".keys = keys, .places = places, .letters = letters, .patterns = patterns};",
         "",
     ]
     (FOLDER / f"{name}.cpp").write_text("\n".join(lines), encoding="utf-8")

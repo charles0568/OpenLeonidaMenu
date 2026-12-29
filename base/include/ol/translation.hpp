@@ -13,14 +13,14 @@ namespace ol {
 
 /* A text with a part that is not always the same, which is written as {}: "Search: {}" */
 struct TranslatedPattern {
-    const char *from;
-    const char *to;
+    const char *from = "";
+    const char *to = "";
 };
 
 struct Translation {
-    List<const uint64_t> keys; /* hashes of the English texts, in order. A number in a text counts as # */
-    const uint32_t *places;    /* where the text for each key starts in `letters` */
-    const char *letters;
+    List<const uint64_t> keys;        /* hashes of the English texts, in order. A number in a text counts as # */
+    const uint32_t *places = nullptr; /* where the text for each key starts in `letters` */
+    const char *letters = "";
     List<const TranslatedPattern> patterns;
 };
 

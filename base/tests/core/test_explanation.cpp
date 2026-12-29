@@ -17,6 +17,7 @@ constexpr float safeBottom = 2052.0F;
 constexpr Item items[] = {
     Info("Plain", nullptr),
     Info("Magnet", nullptr).about("People come closer").with(nullptr),
+    Info("船", nullptr).about("車子可以一直開在水上，人走在水上"),
     Info("Sail", nullptr).about("Cars drive over water and people walk on it"),
 };
 constexpr Page page = {.title = "Page", .items = items};
@@ -116,6 +117,18 @@ TEST(aLongExplanationGetsTwoLines) {
     fakeGfx.letterWidth = 20.0;
     shown.render();
     CHECK_EQUAL(fieldsWith(">Cars drive over water and people walk on it<").size(), 1U);
+}
+
+TEST(aChineseExplanationIsDividedBetweenItsLetters) {
+    test::startWithoutHud();
+    ShownPage shown;
+    fakeGfx.letterWidth = 25.0; /* it counts bytes, three for each of these letters */
+    shown.press(buttons::padDown);
+    shown.press(buttons::padDown);
+    shown.render();
+    /* Ten letters fit, but then the second line would start with the comma. */
+    CHECK_EQUAL(timesSet(">車子可以一直開在水<"), 1);
+    CHECK_EQUAL(timesSet(">上，人走在水上<"), 1);
 }
 
 TEST(aTextThatIsMuchTooLongIsMadeSmaller) {

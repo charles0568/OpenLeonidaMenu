@@ -1,6 +1,7 @@
 #include "core/explanation.hpp"
 
 #include "core/html.hpp"
+#include "ol/text.hpp"
 
 namespace ol {
 
@@ -10,12 +11,12 @@ namespace {
  */
 bool canEndBefore(const char *text) {
     constexpr uint8_t firstByte = 0xE3; /* in UTF-8, the first one of these letters */
-    constexpr const char *marks[] = {"，", "。", "、", "；", "：", "）", "」", "？", "！", "／"};
+    constexpr char marks[] = "，。、；：）」？！／";
     if (static_cast<uint8_t>(*text) < firstByte) {
         return false;
     }
-    for (const char *mark : marks) {
-        if (text[0] == mark[0] && text[1] == mark[1] && text[2] == mark[2]) {
+    for (int32_t i = 0; marks[i] != '\0'; i += 3) {
+        if (sameBytes(text, &marks[i], 3)) {
             return false;
         }
     }
