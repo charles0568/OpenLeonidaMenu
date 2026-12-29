@@ -2,6 +2,7 @@
 #include "core/keyboard_abi.hpp"
 
 #include "ol/text.hpp"
+#include "ol/translation.hpp"
 
 namespace ol {
 
@@ -66,7 +67,7 @@ bool typeText(const char *title, const char *start, void (*done)(const char *tex
         addresses::systemScreen.variable<uint8_t>() != 0) {
         return false;
     }
-    titleText.set(title);
+    titleText.set(Translated(title).text());
     startText.set(start);
     const KeyboardRequest request = {.title = titleText.letters(), .start = startText.letters()};
     addresses::keyboardOpen.function<void(const KeyboardRequest *)>()(&request);

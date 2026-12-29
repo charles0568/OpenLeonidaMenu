@@ -153,7 +153,7 @@ deploy: payload
 
 TEST_FLAGS := $(LANGUAGE) $(WARNINGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
                -fno-sanitize=function \
-               $(PUBLIC_INC) $(PRIVATE_INC) -Ibase/tests/support
+               $(PUBLIC_INC) $(PRIVATE_INC) -Ibase/tests/support -DOL_FIRST_LANGUAGE=2
 TEST_CORE   := $(filter-out %/mem.cpp,$(CORE_SRC))
 SUPPORT     := $(filter-out %/menu.cpp,$(wildcard base/tests/support/*.cpp))
 

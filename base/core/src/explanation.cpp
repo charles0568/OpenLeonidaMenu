@@ -6,6 +6,22 @@ namespace ol {
 
 namespace {
 
+/* Chinese has no spaces between its words, so a line can end after each letter, but not before a mark such as a comma.
+ */
+bool canEndBefore(const char *text) {
+    constexpr uint8_t firstByte = 0xE3; /* in UTF-8, the first one of these letters */
+    constexpr const char *marks[] = {"，", "。", "、", "；", "：", "）", "」", "？", "！", "／"};
+    if (static_cast<uint8_t>(*text) < firstByte) {
+        return false;
+    }
+    for (const char *mark : marks) {
+        if (text[0] == mark[0] && text[1] == mark[1] && text[2] == mark[2]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /* In stage units at a scale of 100%. */
 constexpr float textSize = 28.0F;
 constexpr float paddingSide = 20.0F;
@@ -61,12 +77,13 @@ bool ExplanationText::divideAt(float size) {
         return true;
     }
     for (size_t end = textLength(text_); end > 0; end--) {
-        if (text_[end] != ' ') {
+        const bool isSpace = text_[end] == ' ';
+        if (!isSpace && !canEndBefore(&text_[end])) {
             continue;
         }
         first_[end] = '\0';
         if (fits(first_)) {
-            second_ = &text_[end + 1];
+            second_ = &text_[isSpace ? end + 1 : end];
             return fits(second_);
         }
     }

@@ -1,5 +1,7 @@
 # OpenLeonidaMenu: the demo menu
 
+**中文版說明：[README_中文.md](README_中文.md)**
+
 A complete in-game menu for **Miami Simulator 6** story mode on a jailbroken PS5, and the demo of what the
 [OpenLeonidaMenu base](https://github.com/jamesst20/OpenLeonidaMenu) can do. It loads into the running game and
 draws its menu with the game's own fonts and icons.

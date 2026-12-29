@@ -4,6 +4,7 @@
 #include "core/row_id.hpp"
 #include "ol/feature.hpp"
 #include "ol/text.hpp"
+#include "ol/translation.hpp"
 
 namespace ol {
 
@@ -85,8 +86,9 @@ bool hasWord(const char *text, const char *word) {
 /* Each word is in the label, or in the words that the item is also found by. */
 bool hasAllWords(const Item &item, const char *words) {
     const char *const more = item.searchWords() ? item.searchWords() : "";
+    const Translated shown(item.label());
     while (*words != '\0') {
-        if (*words != ' ' && !hasWord(item.label(), words) && !hasWord(more, words)) {
+        if (*words != ' ' && !hasWord(item.label(), words) && !hasWord(shown.text(), words) && !hasWord(more, words)) {
             return false;
         }
         while (*words != '\0' && *words != ' ') {

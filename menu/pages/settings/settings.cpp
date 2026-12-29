@@ -5,6 +5,10 @@ using namespace ol;
 namespace {
 
 constexpr Item items[] = {
+    Choice("Language / 語言", language, languageNames)
+        .id("language")
+        .onChange(useLanguage)
+        .about("繁體中文、简体中文、English. Chinese needs the game itself in Chinese"),
     Choice("Theme", config.theme.accent, themeNames)
         .icon(icons::brush)
         .color([](const Item & /*item*/) { return colorOf(config.theme, ColoredPart::SelectionLeft); })

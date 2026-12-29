@@ -7,6 +7,7 @@
 #include "ol/memory.hpp"
 #include "ol/native.hpp"
 #include "ol/text.hpp"
+#include "ol/translation.hpp"
 
 namespace ol {
 
@@ -85,7 +86,7 @@ bool showHelp(const char *text) {
     const bool isNew = !isOnScreen(text);
     noteMessage(text, isNew);
     if (isNew) {
-        show(manager, text);
+        show(manager, Translated(text).text());
         TextWriter(lastHelp).append(text);
         lastHelpTime = clockMicroseconds();
     }

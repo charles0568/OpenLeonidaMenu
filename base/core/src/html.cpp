@@ -1,5 +1,7 @@
 #include "core/html.hpp"
 
+#include "ol/translation.hpp"
+
 namespace ol {
 
 namespace {
@@ -62,9 +64,10 @@ void writeEscaped(TextWriter &out, const char *text) {
 } // namespace
 
 void writeHtmlFont(TextWriter &out, const TextSpan &span) {
-    out.append(R"(<font face="$font)", numberOf(span.font, span.text), R"(" size=")", span.size, R"(" color=")");
+    const Translated text(span.text);
+    out.append(R"(<font face="$font)", numberOf(span.font, text.text()), R"(" size=")", span.size, R"(" color=")");
     out.append(HexColor{span.color}).append("\">");
-    writeEscaped(out, span.text);
+    writeEscaped(out, text.text());
     out.append("</font>");
 }
 
@@ -79,7 +82,7 @@ void writeHtmlLine(TextWriter &out, Align align, List<const TextSpan> spans) {
 void writeHtmlChoice(TextWriter &out, const TextSpan &name, int32_t position, int32_t count) {
     char chosen[128];
     char total[16];
-    TextWriter(chosen).append(name.text, "   ", position);
+    TextWriter(chosen).append(Translated(name.text).text(), "   ", position);
     TextWriter(total).append(count);
     const TextSpan spans[] = {
         {.text = chosen, .size = name.size, .color = name.color, .font = name.font},

@@ -9,6 +9,7 @@
 #include "ol/gfx.hpp"
 #include "ol/log.hpp"
 #include "ol/theme.hpp"
+#include "ol/translation.hpp"
 
 namespace ol {
 
@@ -109,7 +110,7 @@ class SplitLabel {
     SplitLabel(const char *label, float room) {
         constexpr float letterWidth = 29.0F; /* at most */
         const auto longestLine = static_cast<int32_t>(room / letterWidth);
-        TextWriter(text_).append(label);
+        TextWriter(text_).append(Translated(label).text());
         const auto length = static_cast<int32_t>(textLength(text_));
         int32_t split = 0;
         for (int32_t i = 1; i < length && length > longestLine; i++) {
