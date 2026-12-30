@@ -6,7 +6,9 @@
 
 這是 [jamesst20/OpenLeonidaMenu](https://github.com/jamesst20/OpenLeonidaMenu) 的非官方中文分支。選單功能都來自原作者，這裡加上了繁體中文和簡體中文介面。
 
-![主選單、載具頁和世界頁（圖片是英文原版）](menu/docs/menu.png)
+![中文版的主選單、載具頁和世界頁](menu/docs/menu.zh-TW.png)
+
+<sub>示意圖，依 v0.7.0-zh2 的選單內容製作。遊戲裡的字型和部分圖示會稍有不同。</sub>
 
 - **目前版本：** v0.7.0-zh2，見[版本更新](#版本更新)
 - **對應原版：** v0.7.0 完整選單
