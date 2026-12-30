@@ -102,4 +102,5 @@ unless changed in the settings. The log and settings are in `/data/openleonida/`
 - [LOADER.md](base/docs/LOADER.md): how the menu gets into the game
 - [RENDERING.md](base/docs/RENDERING.md): how it is drawn
 - [HTTP_API.md](base/docs/HTTP_API.md): using the menu from an app, a web page or a script
+- [EXTERNAL_INPUT.md](base/docs/EXTERNAL_INPUT.md): playing with a program instead of a controller
 - [NATIVES.md](base/docs/NATIVES.md) and [HOOKS.md](base/docs/HOOKS.md): facts about the game

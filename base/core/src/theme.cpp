@@ -57,6 +57,7 @@ constexpr Setting settings[] = {
     {"open_right", config.openRight, openRightNames, 0},
     {"search_r3", config.search, true},
     {"other_programs", config.otherPrograms, false},
+    {"external_input", config.externalInput, false},
     {"accent", config.theme.accent, themeText},
     {"menu_style", config.theme.style, menuStyleNames, 0},
     {"menu_scale", config.theme.scale, layout::scale},

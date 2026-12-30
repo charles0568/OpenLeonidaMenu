@@ -157,6 +157,11 @@ void writeValue(JsonWriter &json, const Item &item) {
     case ItemKind::Choice:
         json.field("value", *item.choice().index);
         break;
+    case ItemKind::Submenu:
+        if (!item.shownText()) {
+            break;
+        }
+        [[fallthrough]];
     case ItemKind::Info: {
         char text[256];
         TextWriter value(text);
@@ -191,6 +196,9 @@ void writeRow(JsonWriter &json, const Page &page, const Item &item, const char *
         writeLimits(json, item);
     } else {
         json.field("available", false);
+    }
+    if (item.isDisabled()) {
+        json.field("disabled", true);
     }
     const bool hasValue = item.kind() == ItemKind::Number || item.kind() == ItemKind::Decimal ||
                           item.kind() == ItemKind::Choice || item.kind() == ItemKind::Toggle;

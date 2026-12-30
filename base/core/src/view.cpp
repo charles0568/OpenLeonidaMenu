@@ -84,7 +84,7 @@ void fillRow(ViewRow &row, const Item &item, bool selected) {
     writeItemValue(item, value);
     row.selected = selected;
     row.section = item.kind() == ItemKind::Section;
-    row.disabled = !item.isAvailable();
+    row.disabled = !item.isUsable();
     row.sample = row.disabled ? noColor : item.currentColor();
     if (!row.disabled) {
         fillControl(row, item);
@@ -178,7 +178,7 @@ void fillMenu(View &view, const Navigation &navigation) {
 void fillHints(Hints &hints, const Navigation &navigation) {
     const Navigation::Level &level = navigation.top();
     const List<const Item> items = level.page->items;
-    if (items.contains(level.cursor) && items[level.cursor].isAvailable()) {
+    if (items.contains(level.cursor) && items[level.cursor].isUsable()) {
         const Item &item = items[level.cursor];
         const ItemKind kind = item.kind();
         if (kind == ItemKind::Number || kind == ItemKind::Decimal || kind == ItemKind::Choice) {

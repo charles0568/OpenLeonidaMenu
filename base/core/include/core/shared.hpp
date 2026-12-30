@@ -2,6 +2,7 @@
 
 #include "core/api_box.hpp"
 #include "core/code_hook_box.hpp"
+#include "core/external_pad.hpp"
 #include "core/music_box.hpp"
 #include "core/theme_box.hpp"
 #include "ol/text.hpp"
@@ -49,6 +50,7 @@ struct SharedBlock {
     ApiBox api;
     LeaveBox leave;
     ThemeBox themes;
+    ExternalPadBox externalPad;
 
     void log(const char *message);
     /* `write` returns the length of what it wrote. */

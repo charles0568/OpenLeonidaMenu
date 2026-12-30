@@ -8,8 +8,8 @@
 
 ![主選單、載具頁和世界頁（圖片是英文原版）](menu/docs/menu.png)
 
-- **對應原版：** v0.6.2 完整選單
-- **支援：** `PPSA01547` 和 `PPSA38500`，遊戲版本 `01.002.001` 和 `01.003.001`
+- **對應原版：** v0.7.0 完整選單
+- **支援：** `PPSA01547` 和 `PPSA38500`（遊戲版本 `01.002.001`、`01.003.001`），以及 `PPSA29660`（只有 `01.003.001`）
 - **授權：** MIT，見 `LICENSE`
 
 > 只用在你自己的主機和遊戲，而且只在單人模式使用。請先備份故事存檔：現金、數值等選項會改到遊戲存檔裡的內容。
@@ -124,4 +124,5 @@ make test
 - [LOADER.md](base/docs/LOADER.md)：選單怎麼載入到遊戲裡
 - [RENDERING.md](base/docs/RENDERING.md)：選單怎麼畫出來
 - [HTTP_API.md](base/docs/HTTP_API.md)：從 App、網頁或程式操作選單
+- [EXTERNAL_INPUT.md](base/docs/EXTERNAL_INPUT.md)：用程式代替手把操作遊戲
 - [NATIVES.md](base/docs/NATIVES.md) 和 [HOOKS.md](base/docs/HOOKS.md)：遊戲內部資料

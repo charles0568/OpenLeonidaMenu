@@ -30,6 +30,7 @@ struct LoadedCore {
     uint64_t shared;      /* the SharedBlock */
     uint64_t tick;        /* the functions for the hooks */
     uint64_t pad;
+    uint64_t externalPad;
     uint64_t render;
     uint64_t image;
     uint64_t sound;

@@ -69,6 +69,9 @@ struct PadAnswer {
 };
 static_assert(sizeof(PadAnswer) == sizeof(uint64_t), "it must fit into one register");
 
+/* From the controller hook, before the one below, with what the game just read. Adds the external controller to it. */
+void ol_core_external_pad(GamePad *read, int32_t controllerId);
+
 /* From the controller hook, possibly on another thread, for each controller. Sticks are signed and centered at 0. */
 PadAnswer ol_core_pad(uint32_t held, int8_t leftX, int8_t leftY, int8_t rightX, int8_t rightY, int32_t controllerId);
 

@@ -4,6 +4,7 @@
 #include "fake_street.hpp"
 
 #include "common/fight.hpp"
+#include "common/people.hpp"
 #include "self/outfits.hpp"
 
 #include <map>
@@ -59,6 +60,56 @@ void leave() {
 }
 
 } // namespace
+
+TEST(theRowShowsWhichModelNewGuardsGet) {
+    test::start();
+    test::openMenu();
+    CHECK(test::choose("Bodyguard Menu"));
+    CHECK(test::shows(">Random<"));
+    CHECK(test::choose("Pick model"));
+    test::press(buttons::cross);
+    const char *const name = peopleGroups[0].entries[0].name;
+    CHECK(test::choose(name));
+    test::press(buttons::circle);
+    test::press(buttons::circle);
+    test::frame();
+    CHECK(test::shows(">Pick model<"));
+    CHECK(test::shows((">" + std::string(name) + "<").c_str()));
+    CHECK(test::choose("Random model per guard"));
+    test::frame();
+    CHECK(test::shows(">Random<"));
+    CHECK(test::choose("Pick model")); /* disabled, so nothing opens */
+    test::frame();
+    CHECK(test::shows(">Bodyguard Menu<"));
+    CHECK(test::choose("Random model per guard"));
+    CHECK(test::choose("Pick model"));
+    test::frame();
+    CHECK(!test::shows(">Bodyguard Menu<"));
+}
+
+TEST(thePickedModelIsStillThereNextTime) {
+    test::start();
+    test::openMenu();
+    CHECK(test::choose("Bodyguard Menu"));
+    CHECK(test::choose("Pick model"));
+    test::press(buttons::cross);
+    const char *const name = peopleGroups[0].entries[1].name;
+    CHECK(test::choose(name));
+    test::press(test::openCombo); /* closed, so that it is saved */
+    test::frame();
+    const std::string saved = test::game.saved;
+    CHECK(saved.find("guard_model=") != std::string::npos);
+
+    const auto rowShows = [](const char *settings, const std::string &value) {
+        test::start(settings);
+        test::openMenu();
+        CHECK(test::choose("Bodyguard Menu"));
+        test::frame();
+        return test::shows((">" + value + "<").c_str());
+    };
+    CHECK(rowShows(saved.c_str(), name));
+    CHECK(rowShows("guard_model=000000010000000200000003\n", "Random")); /* nobody in the lists */
+}
 
 TEST(guardsAttackEnemiesOnce) {
     const Person enemy = meet(PersonGroup::HatesPlayer);
@@ -186,6 +237,24 @@ TEST(oneGuardGetsOtherClothes) {
     for (int32_t i = 0; i < 3; i++) {
         test::press(buttons::padLeft);
     }
+    closeLooks();
+}
+
+TEST(aNewGuardCanWearARandomOutfit) {
+    openLooks();
+    test::press(buttons::circle);
+    Wear::use();
+    CHECK(test::choose("Spawn bodyguard(s)"));
+    test::frames(30);
+    CHECK_EQUAL(Wear::count, 0);
+    CHECK(test::choose("Random outfit per guard"));
+    CHECK(test::choose("Spawn bodyguard(s)"));
+    test::frames(30);
+    CHECK_EQUAL(Wear::count, 1);
+    const auto variant = static_cast<uint32_t>(Wear::args[3].u);
+    CHECK(variant == outfitNames[1].variant || variant == outfitNames[2].variant);
+    CHECK(test::choose("Random outfit per guard"));
+    CHECK(test::choose("Clothes and guns"));
     closeLooks();
 }
 

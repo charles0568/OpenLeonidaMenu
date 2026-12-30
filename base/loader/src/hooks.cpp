@@ -182,7 +182,7 @@ std::optional<Hooks> installHooks(const Game &game, const LoadedCore &core) {
         return std::nullopt;
     }
     const std::array<Patch, 4> others = {
-        slots->pad.patchTo(trampolines.add(padTrampoline(slots->pad.routine, core.pad))),
+        slots->pad.patchTo(trampolines.add(padTrampoline(slots->pad.routine, core.externalPad, core.pad))),
         slots->render.patchTo(trampolines.add(renderTrampoline(slots->render.routine, core.render))),
         slots->image.patchTo(trampolines.add(imageTrampoline(slots->image.routine, core.image))),
         slots->sound.patchTo(trampolines.add(soundTrampoline(slots->sound.routine, core.sound))),
@@ -221,7 +221,7 @@ std::optional<Hooks> installDataHooks(const Game &game, const LoadedCore &core) 
         {slots->render, trampolines.add(renderTrampoline(slots->render.routine, core.render))},
         {slots->image, trampolines.add(imageTrampoline(slots->image.routine, core.image))},
         {slots->sound, trampolines.add(soundTrampoline(slots->sound.routine, core.sound))},
-        {slots->pad, trampolines.add(padTrampoline(slots->pad.routine, core.pad))},
+        {slots->pad, trampolines.add(padTrampoline(slots->pad.routine, core.externalPad, core.pad))},
         {script, trampolines.add(renderTrampoline(script.routine, core.tick))},
     }};
     if (!trampolines.write(process) || !process.makeRunnable(core.trampolines, core.codeSize)) {

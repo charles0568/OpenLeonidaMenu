@@ -177,7 +177,7 @@ $(eval $(call TEST_BINARY,menu,$(TEST_CORE) $(SUPPORT) $(MENU_SRC) \
     $(call find,menu/tests,*.cpp),))
 $(eval $(call TEST_BINARY,loader,$(addprefix base/loader/src/,verify.cpp stub.cpp builds.cpp relocations.cpp song.cpp \
     mp3_decoder.cpp flac_decoder.cpp vorbis_decoder.cpp music_player.cpp code_hooks.cpp page_tables.cpp \
-    shared_memory.cpp http_message.cpp http_server.cpp menu_api.cpp \
+    shared_memory.cpp http_message.cpp socket.cpp http_server.cpp menu_api.cpp external_input.cpp \
     block_decoder.cpp picture.cpp loader_lock.cpp files.cpp inflate.cpp png_reader.cpp picture_fit.cpp \
     theme_text.cpp themes.cpp) base/core/src/text.cpp base/tests/support/main.cpp \
     $(wildcard base/tests/loader/*.cpp),-Ibase/loader/include -isystem base/third_party))

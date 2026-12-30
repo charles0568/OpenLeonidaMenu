@@ -13,6 +13,7 @@ from pathlib import Path
 SYMBOLS = {
     "tick": "ol_core_tick",
     "pad": "ol_core_pad",
+    "externalPad": "ol_core_external_pad",
     "render": "ol_core_render",
     "image": "ol_core_image",
     "sound": "ol_core_sound",

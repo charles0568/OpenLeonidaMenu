@@ -1,6 +1,7 @@
 #include "core/api.hpp"
 #include "core/atomic.hpp"
 #include "core/controls.hpp"
+#include "core/external_pad.hpp"
 #include "core/host.hpp"
 #include "core/images.hpp"
 #include "core/keyboard.hpp"
@@ -406,6 +407,9 @@ void runFrame() {
     pad.readsSinceTick.store(0);
 
     const bool closedByPlayer = updateNavigation(canShow);
+    if (!isLeaving()) {
+        updateExternalPad();
+    }
     const bool closedByOther = !isLeaving() && updateApi(navigation, canShow);
     if (canShow && !greeted) {
         greet();
@@ -554,6 +558,7 @@ void startCore(const Host *host) {
     resetShortcuts();
     resetWheel();
     resetApi();
+    resetExternalPad();
     resetScriptSlot();
     resetLeaving();
     waitsForRelease = false;
@@ -604,6 +609,13 @@ void *ol_core_image(void *creator, void *args, void *url) {
 void ol_core_sound(void *sound, bool hasSamples) {
     if (hasSamples && startup.load() == Startup::Done) {
         playMusicInto(reinterpret_cast<uintptr_t>(sound));
+    }
+}
+
+void ol_core_external_pad(GamePad *read, int32_t controllerId) {
+    /* Without a controller the game stands still, and then no other hook may start the core. */
+    if (startup.load() == Startup::Done || (!read->isConnected && ensureStarted())) {
+        addExternalPad(*read, controllerId);
     }
 }
 

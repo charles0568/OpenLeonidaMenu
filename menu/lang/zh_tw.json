@@ -3469,5 +3469,20 @@
   "Hip hop, smoke": "嘻哈，抽菸",
   "Latin, phone": "拉丁，手機",
   "Cheer, no drink": "歡呼，沒喝酒",
-  "Club twerk": "夜店電臀"
+  "Club twerk": "夜店電臀",
+  "An external controller is connected": "外部控制器已連線",
+  "Random": "隨機",
+  "Who new guards are; disabled while the row below is on": "新保鏢用的模型；下面那列打開時不能選",
+  "Random model per guard": "每個保鏢隨機模型",
+  "Police, emergency services and gangs": "警察、救護消防和幫派",
+  "Random outfit per guard": "每個保鏢隨機服裝",
+  "New guards wear any of the everyday clothes of their model": "新保鏢會隨機穿上該模型的日常服裝",
+  "Allow external apps (HTTP API)": "允許外部 App (HTTP API)",
+  "External controller": "外部控制器",
+  "Enable external input": "啟用外部輸入",
+  "A program can play like a controller, on port 8115; not part of the HTTP API": "程式可以像手把一樣操作遊戲，使用 port 8115；跟 HTTP API 分開",
+  "Unnamed": "未命名",
+  "Not in a vehicle": "不在載具裡",
+  "Its own": "原本的",
+  "Standard": "標準"
 }

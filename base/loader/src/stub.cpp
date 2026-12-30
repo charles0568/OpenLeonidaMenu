@@ -76,7 +76,7 @@ MachineCode frameTrampoline(uint64_t lockAcquire, uint64_t tick) {
     return code.take();
 }
 
-MachineCode padTrampoline(uint64_t previous, uint64_t corePad) {
+MachineCode padTrampoline(uint64_t previous, uint64_t coreExternalPad, uint64_t corePad) {
     CodeWriter code;
     code.bytes({0x53});             /* push rbx */
     code.bytes({0x41, 0x54});       /* push r12 */
@@ -87,6 +87,10 @@ MachineCode padTrampoline(uint64_t previous, uint64_t corePad) {
     code.bytes({0x41, 0x89, 0xc5}); /* mov r13d, eax (the result) */
     code.bytes({0x85, 0xc0});       /* test eax, eax */
     const CodeWriter::Jump failed = code.jumpIfNotZero();
+
+    code.bytes({0x48, 0x89, 0xdf}); /* mov rdi, rbx */
+    code.bytes({0x44, 0x89, 0xe6}); /* mov esi, r12d */
+    code.call(coreExternalPad);
 
     code.bytes({0x8b, 0x3b});                   /* mov edi, [rbx] (the buttons) */
     code.bytes({0x0f, 0xb6, 0x73, 0x04});       /* movzx esi, byte [rbx+4] (the sticks) */

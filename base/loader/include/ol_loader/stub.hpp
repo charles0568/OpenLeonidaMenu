@@ -13,7 +13,7 @@ using MachineCode = std::vector<uint8_t>;
 
 /* Each calls the routine that the game had there, and the core. */
 MachineCode frameTrampoline(uint64_t lockAcquire, uint64_t tick);
-MachineCode padTrampoline(uint64_t previous, uint64_t corePad);
+MachineCode padTrampoline(uint64_t previous, uint64_t coreExternalPad, uint64_t corePad);
 MachineCode renderTrampoline(uint64_t previous, uint64_t coreRender);
 MachineCode imageTrampoline(uint64_t previous, uint64_t coreImage);
 MachineCode soundTrampoline(uint64_t previous, uint64_t coreSound);

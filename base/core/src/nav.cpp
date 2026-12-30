@@ -376,8 +376,7 @@ bool Navigation::changesCategory(const Input &input) {
 bool Navigation::canReset() const {
     const Level &level = top();
     const List<const Item> items = level.page->items;
-    return isOpen_ && items.contains(level.cursor) && items[level.cursor].isAvailable() &&
-           settingFor(items[level.cursor]);
+    return isOpen_ && items.contains(level.cursor) && items[level.cursor].isUsable() && settingFor(items[level.cursor]);
 }
 
 uint32_t Navigation::usedButtons() const {
@@ -496,7 +495,7 @@ void Navigation::handlePage(const Input &input, NavigationEvents &events) {
     }
     /* A page may work out which of its rows it is from the address, so it gets its own and not the one found. */
     const Item &item = *openOriginOf(*level.page, level.page->items[level.cursor]).item;
-    if (!item.isAvailable()) {
+    if (!item.isUsable()) {
         return;
     }
     if (left != right && adjust(item, right ? 1 : -1)) {
@@ -598,6 +597,9 @@ void writeItemValue(const Item &item, TextWriter &out) {
         if (item.text()) {
             item.text()(out);
         }
+        break;
+    case ItemKind::Submenu:
+        item.shownText()(out, item);
         break;
     default:
         break;

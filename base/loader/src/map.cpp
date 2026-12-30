@@ -176,6 +176,7 @@ std::optional<LoadedCore> loadCore(Game &game) {
         .shared = region + at.shared,
         .tick = core + image::tick,
         .pad = core + image::pad,
+        .externalPad = core + image::externalPad,
         .render = core + image::render,
         .image = core + image::image,
         .sound = core + image::sound,

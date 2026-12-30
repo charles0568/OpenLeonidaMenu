@@ -6,33 +6,12 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "ol_loader/http_message.hpp"
+#include "ol_loader/socket.hpp"
 
 namespace ol::loader {
-
-/* Closes itself. */
-class Socket {
-  public:
-    Socket() = default;
-    explicit Socket(int file) : file_(file) {}
-    Socket(Socket &&other) noexcept : file_(std::exchange(other.file_, -1)) {}
-    Socket &operator=(Socket &&other) noexcept {
-        std::swap(file_, other.file_);
-        return *this;
-    }
-    Socket(const Socket &) = delete;
-    Socket &operator=(const Socket &) = delete;
-    ~Socket();
-
-    [[nodiscard]] int file() const { return file_; }
-    explicit operator bool() const { return file_ >= 0; }
-
-  private:
-    int file_ = -1;
-};
 
 /*
  * A small HTTP server for the local network. It never waits for anybody, so that the loader can do its other work, and

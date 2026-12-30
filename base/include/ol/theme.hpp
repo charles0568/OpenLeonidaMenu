@@ -68,7 +68,8 @@ struct Config {
     int32_t openLeft;   /* index into openLeftNames */
     int32_t openRight;  /* index into openRightNames */
     bool search;        /* on the shown page, with R3 */
-    bool otherPrograms; /* on the local network may use the menu */
+    bool otherPrograms; /* on the local network may use the menu, over HTTP */
+    bool externalInput; /* a program on the local network may be a controller; not a part of the HTTP API */
     Theme theme;
 };
 

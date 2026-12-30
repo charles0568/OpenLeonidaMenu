@@ -3,7 +3,7 @@
 Phone apps, web pages, scripts and payloads on the console can read and use the whole menu over HTTP, with JSON. It works
 in every fork, and new pages and rows are there by themselves.
 
-The player has to switch it on first: *Settings Menu > Allow external apps*. Then the menu listens on port 8114, for the
+The player has to switch it on first: *Settings Menu > Allow external apps (HTTP API)*. Then the menu listens on port 8114, for the
 whole local network and for programs on the console, which use `127.0.0.1`. There is no code to type in.
 
 ```sh
@@ -81,8 +81,10 @@ features show up by themselves.
 | Field | Meaning |
 |---|---|
 | `kind` | `section`, `action`, `toggle`, `number`, `choice`, `page` or `info` |
+| `value` | What it is set to, or the text of an `info`. A `page` only has one when its row shows a text, such as what is chosen there |
 | `about` | The explanation under the menu, when there is one |
 | `available` | `false` when this version of the game does not have it. Left out otherwise |
+| `disabled` | `true` while the row is disabled in the menu, because another switch takes its place. Left out otherwise |
 | `decimals` | How many digits to show after the point |
 | `picture` | The name of its picture, such as `"0x1b9c4d02"`. Only on rows that have one |
 | `color` | The color that the row stands for now, such as `"#1E5BFF"`. Only on rows that have one |

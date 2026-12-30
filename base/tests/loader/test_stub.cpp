@@ -10,6 +10,7 @@ namespace {
 
 constexpr uint64_t first = 0x1122334455667788;
 constexpr uint64_t second = 0x99aabbccddeeff00;
+constexpr uint64_t third = 0x0102030405060708;
 
 std::string hex(const MachineCode &code) {
     std::string text;
@@ -31,10 +32,12 @@ TEST(theFrameTrampoline) {
 }
 
 TEST(thePadTrampoline) {
-    CHECK_EQUAL(hex(padTrampoline(first, second)),
+    CHECK_EQUAL(hex(padTrampoline(first, third, second)),
                 "53415441554189fc4889f348b8"
                 "8877665544332211"
-                "ffd04189c585c0753d8b3b0fb6730483ee800fb6530583ea800fb64b0683e980440fb643074183e8804589e148b8"
+                "ffd04189c585c0754f4889df4489e648b8"
+                "0807060504030201"
+                "ffd08b3b0fb6730483ee800fb6530583ea800fb64b0683e980440fb643074183e8804589e148b8"
                 "00ffeeddccbbaa99"
                 "ffd089c1f7d1210b48c1e820668943064489e8415d415c5bc3");
 }

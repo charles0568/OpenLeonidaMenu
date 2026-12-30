@@ -65,6 +65,37 @@ struct Icon {
 
 enum class ItemKind : uint8_t { Section, Action, Toggle, Number, Decimal, Choice, Submenu, Info };
 
+/* Writes a text for an item. A function or a lambda without captures, which may ask for the item. */
+class TextFunction {
+  public:
+    using Plain = void (*)(TextWriter &out);
+    using WithItem = void (*)(TextWriter &out, const Item &item);
+
+    constexpr TextFunction() = default;
+
+    template <typename Function>
+        requires requires(Function function) { static_cast<Plain>(function); }
+    explicit(false) constexpr TextFunction(Function function) : plain_(function) {}
+
+    template <typename Function>
+        requires requires(Function function) { static_cast<WithItem>(function); }
+    explicit(false) constexpr TextFunction(Function function) : withItem_(function) {}
+
+    explicit constexpr operator bool() const { return plain_ || withItem_; }
+
+    void operator()(TextWriter &out, const Item &item) const {
+        if (plain_) {
+            plain_(out);
+        } else if (withItem_) {
+            withItem_(out, item);
+        }
+    }
+
+  private:
+    Plain plain_ = nullptr;
+    WithItem withItem_ = nullptr;
+};
+
 /* A row on a page. Make one with Toggle, Number and the others below, then add to it what it needs. */
 class Item {
   public:
@@ -155,6 +186,14 @@ class Item {
         return item;
     }
 
+    /* For a submenu: a short text beside its arrow, such as what is chosen on its page. `write` is only called for rows
+     * in sight, but in every frame. */
+    [[nodiscard]] constexpr Item shows(TextFunction write) const {
+        Item item = *this;
+        item.shown_ = write;
+        return item;
+    }
+
     /* The same item with another label. */
     [[nodiscard]] constexpr Item named(const char *label) const {
         Item item = *this;
@@ -201,6 +240,14 @@ class Item {
         return item;
     }
 
+    /* Disables the item while this switch is on, for one that would do nothing then. That is for the menu only: a
+     * search, a hotkey and other programs still reach it. */
+    [[nodiscard]] constexpr Item disabledWhile(const bool &isOn) const {
+        Item item = *this;
+        item.disabledWhile_ = &isOn;
+        return item;
+    }
+
     [[nodiscard]] constexpr const char *label() const { return label_; }
 
     /* What about() got, or nullptr. */
@@ -214,6 +261,9 @@ class Item {
 
     /* What addedAs() got, or nullptr. */
     [[nodiscard]] constexpr WriteText addedItem() const { return addedAs_; }
+
+    /* What shows() got, or nullptr. */
+    [[nodiscard]] constexpr TextFunction shownText() const { return shown_; }
 
     [[nodiscard]] constexpr ItemKind kind() const { return kind_; }
     [[nodiscard]] constexpr bool showsPosition() const { return showsPosition_; }
@@ -231,6 +281,12 @@ class Item {
 
     /* False for one that the running game version has no offsets for. */
     [[nodiscard]] bool isAvailable() const { return areKnown(needs_); }
+
+    /* Whether the switch that disabledWhile() got is on. */
+    [[nodiscard]] constexpr bool isDisabled() const { return disabledWhile_ && *disabledWhile_; }
+
+    /* Whether the player can use it in the menu now. */
+    [[nodiscard]] bool isUsable() const { return isAvailable() && !isDisabled(); }
 
     /* What it holds, for the kinds that have it. */
     [[nodiscard]] constexpr const ItemFunction &action() const { return action_; }
@@ -259,6 +315,7 @@ class Item {
     const char *id_ = nullptr;
     const char *searchWords_ = nullptr;
     WriteText addedAs_ = nullptr;
+    TextFunction shown_;
     ItemKind kind_ = ItemKind::Section;
     bool showsPosition_ = true;
     uint32_t color_ = noColor;
@@ -268,6 +325,7 @@ class Item {
     ItemFunction onConfirm_;
     const void *context_ = nullptr;
     const OffsetId *needs_ = nullptr;
+    const bool *disabledWhile_ = nullptr;
     union {
         ItemFunction action_ = {};
         bool *toggle_;

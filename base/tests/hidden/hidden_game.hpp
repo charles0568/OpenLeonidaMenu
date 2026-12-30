@@ -87,6 +87,7 @@ inline LoadedCore coreWith(Trampolines &trampolines) {
             .shared = 0,
             .tick = 1,
             .pad = 2,
+            .externalPad = 2,
             .render = 4,
             .image = 5,
             .sound = 6,

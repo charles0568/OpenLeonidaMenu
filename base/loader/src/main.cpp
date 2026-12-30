@@ -10,6 +10,7 @@
 
 #include "ol_build.hpp"
 #include "ol_loader/code_hooks.hpp"
+#include "ol_loader/external_input.hpp"
 #include "ol_loader/files.hpp"
 #include "ol_loader/handover.hpp"
 #include "ol_loader/inject.hpp"
@@ -216,6 +217,7 @@ End serve(const Game &game, const Injected &menu, LoaderLock &lock) {
     MusicPlayer music(process, shared + offsetof(SharedBlock, music), files::music);
     ThemePictures themes(process, shared + offsetof(SharedBlock, themes), files::themes);
     MenuApi api(process, shared + offsetof(SharedBlock, api));
+    ExternalInput input(process, shared + offsetof(SharedBlock, externalPad));
     Handover handover(lock, process, shared + offsetof(SharedBlock, leave), menu.hooks, codeHooks);
     constexpr uint32_t stepsBetweenPolls = 5;
     bool hasController = true;
@@ -235,6 +237,7 @@ End serve(const Game &game, const Injected &menu, LoaderLock &lock) {
             }
         }
         api.poll();
+        input.poll();
         if (isPollDue || music.isPlaying()) {
             music.poll();
         }

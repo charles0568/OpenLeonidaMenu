@@ -164,7 +164,8 @@ void RowObjects::updateHeading(const RowPainter &painter, const RowStyle &style,
     painter.drawHeadingLines(index, label.textWidth());
 }
 
-/* Shows a choice with its position, or only one of them when both would cover the label. A long name gets smaller. */
+/* Shows a name with its position, if it has one, or only one of them when both would cover the label. A long name gets
+ * smaller. */
 void RowObjects::showChoice(const Box &box, const TextSpan &name, const ViewRow &row, float space) const {
     const float gap = static_cast<float>(name.size) * 0.4F;
     const auto fits = [&] { return value.textWidth() + gap < space; };
@@ -213,6 +214,8 @@ constexpr float sampleEndBeside(Control control) {
     return paddingRight;
 }
 
+constexpr float sampleGap = 14.0F; /* between the sample and the text beside it */
+
 /* The value and the control. `labelEnd` is where the label ends. */
 void RowObjects::updateValue(const RowPainter &painter, const RowStyle &style, int32_t index, const ViewRow &row,
                              float labelEnd) const {
@@ -229,13 +232,18 @@ void RowObjects::updateValue(const RowPainter &painter, const RowStyle &style, i
     const float right = box.right();
     box.width -= panel.scale * paddingRight;
     if (row.sample != noColor) {
-        constexpr float gap = 14.0F;
         painter.drawSample(index, sampleEndBeside(row.control), row.sample);
-        box.width -= row.control == Control::None ? panel.scale * (RowPainter::sampleWidth + gap) : 0.0F;
+        box.width -= row.control == Control::None ? panel.scale * (RowPainter::sampleWidth + sampleGap) : 0.0F;
     }
     switch (row.control) {
     case Control::Submenu:
         painter.drawSubmenuArrow(index);
+        if (row.value[0] != '\0') {
+            const float sample = row.sample != noColor ? RowPainter::sampleWidth + sampleGap : 0.0F;
+            box.width = right - box.x - (panel.scale * (sampleEndBeside(row.control) + sample));
+            showChoice(box, text, row, box.right() - labelEnd);
+            return;
+        }
         break;
     case Control::Switch:
         painter.drawSwitch(index, row.on);

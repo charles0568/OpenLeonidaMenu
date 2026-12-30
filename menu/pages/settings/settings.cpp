@@ -30,8 +30,11 @@ constexpr Item items[] = {
     Choice("Open menu: left button", config.openLeft, openLeftNames),
     Choice("Open menu: right button", config.openRight, openRightNames),
     Section("External apps"),
-    Toggle("Allow external apps", config.otherPrograms)
+    Toggle("Allow external apps (HTTP API)", config.otherPrograms)
         .about("Every app and web page on your network can use this menu, through port 8114"),
+    Section("External controller"),
+    Toggle("Enable external input", config.externalInput)
+        .about("A program can play like a controller, on port 8115; not part of the HTTP API"),
 };
 
 } // namespace

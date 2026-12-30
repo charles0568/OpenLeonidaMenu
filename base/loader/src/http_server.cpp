@@ -2,13 +2,9 @@
 
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <utility>
 
-#include <fcntl.h>
-#include <netinet/in.h>
 #include <sys/socket.h>
-#include <unistd.h>
 
 namespace ol::loader {
 
@@ -22,52 +18,7 @@ constexpr auto timeBetweenSigns = 15s;
 /* A stream that takes no more than this is lost. */
 constexpr size_t mostWaiting = size_t{256} * 1024;
 
-/* Linux, where the tests may run, has this for each call instead of SO_NOSIGPIPE. */
-#ifdef SO_NOSIGPIPE
-constexpr int sendFlags = 0;
-#else
-constexpr int sendFlags = MSG_NOSIGNAL;
-#endif
-
-bool hasToWait() {
-    return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
-}
-
-/* It never waits, and a lost connection is an error instead of a signal, which would end the loader. */
-bool prepare(const Socket &socket) {
-    const int roomToSend = 0x40000; /* so that a picture needs only a few polls; less is fine too */
-    setsockopt(socket.file(), SOL_SOCKET, SO_SNDBUF, &roomToSend, sizeof roomToSend);
-#ifdef SO_NOSIGPIPE
-    const int on = 1;
-    if (setsockopt(socket.file(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on) != 0) {
-        return false;
-    }
-#endif
-    return fcntl(socket.file(), F_SETFL, O_NONBLOCK) == 0;
-}
-
-Socket listenOn(uint16_t port) {
-    constexpr int mostWaitingToConnect = 8;
-    const int on = 1;
-    sockaddr_in address = {};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(port);
-    address.sin_addr.s_addr = htonl(INADDR_ANY);
-    Socket listener(socket(AF_INET, SOCK_STREAM, 0));
-    const bool isOpen = listener && prepare(listener) &&
-                        setsockopt(listener.file(), SOL_SOCKET, SO_REUSEADDR, &on, sizeof on) == 0 &&
-                        bind(listener.file(), reinterpret_cast<const sockaddr *>(&address), sizeof address) == 0 &&
-                        listen(listener.file(), mostWaitingToConnect) == 0;
-    return isOpen ? std::move(listener) : Socket();
-}
-
 } // namespace
-
-Socket::~Socket() {
-    if (file_ >= 0) {
-        close(file_);
-    }
-}
 
 HttpServer::HttpServer(uint16_t port, Handler handler, std::chrono::milliseconds patience)
     : wantedPort_(port), handler_(std::move(handler)), patience_(patience) {
@@ -75,10 +26,7 @@ HttpServer::HttpServer(uint16_t port, Handler handler, std::chrono::milliseconds
 }
 
 uint16_t HttpServer::port() const {
-    sockaddr_in address = {};
-    socklen_t size = sizeof address;
-    const bool isKnown = listener_ && getsockname(listener_.file(), reinterpret_cast<sockaddr *>(&address), &size) == 0;
-    return isKnown ? ntohs(address.sin_port) : 0;
+    return portOf(listener_);
 }
 
 void HttpServer::poll() {
@@ -108,22 +56,16 @@ void HttpServer::openListener() {
 }
 
 void HttpServer::acceptAll() {
-    while (listener_ && connections_.size() < mostConnections) {
-        Socket socket(accept(listener_.file(), nullptr, nullptr));
+    while (connections_.size() < mostConnections) {
+        Socket socket = acceptFrom(listener_);
         if (!socket) {
-            /* The console may close it, such as in rest mode. */
-            if (!hasToWait() && errno != ECONNABORTED) {
-                listener_ = Socket();
-            }
             return;
         }
-        if (prepare(socket)) {
-            connections_.push_back({
-                .socket = std::move(socket),
-                .deadline = Clock::now() + patience_,
-                .ticket = ++tickets_,
-            });
-        }
+        connections_.push_back({
+            .socket = std::move(socket),
+            .deadline = Clock::now() + patience_,
+            .ticket = ++tickets_,
+        });
     }
 }
 
