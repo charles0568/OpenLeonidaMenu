@@ -97,12 +97,16 @@ macOS 要先把 Homebrew 的 LLVM 加到路徑：`export PATH="$PATH:/opt/homebr
 
 ```sh
 git remote add upstream https://github.com/jamesst20/OpenLeonidaMenu.git   # 只需要做一次
-git fetch upstream
-git merge upstream/leonida-menu
+git fetch upstream --tags
+git merge -s ours --no-commit v新版-menu
+git diff --binary v舊版-menu v新版-menu | git apply -3 --index
 make test
+git commit
 ```
 
-`README.md` 可能會衝突，保留中文版即可；原版的內容放在 `README.en.md`。
+把 `v舊版`、`v新版` 換成版本號，例如 `v0.7.0`。原作者會重寫 `leonida-menu` 分支的歷史，直接合併會有很多假衝突，所以只套用兩個正式版之間的差異。
+
+`README.md` 可能會衝突，保留中文版即可；原版的內容放在 `README.en.md`。`menu/VERSION` 也會衝突，改成新版本號加 `-zh1`。
 
 ## 專案結構
 
