@@ -27,6 +27,8 @@ struct Translation {
 /* What is used from now on, or nullptr for English. It has to stay where it is. */
 void useTranslation(const Translation *translation);
 
+[[nodiscard]] bool isTranslated();
+
 /* A text in the chosen language. */
 class Translated {
   public:

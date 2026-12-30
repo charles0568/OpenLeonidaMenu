@@ -4,6 +4,7 @@
 #include "core/name.hpp"
 #include "ol/game_text.hpp"
 #include "ol/hash.hpp"
+#include "ol/translation.hpp"
 
 namespace ol {
 
@@ -552,6 +553,16 @@ constexpr bool hasEachMadeModelOnce() {
 
 static_assert(hasEachMadeModelOnce(), "a model is in the table of makes twice, or is not a vehicle of the list");
 
+/* Whether it has nothing but ASCII, so no Chinese. */
+bool isPlain(const char *text) {
+    for (; *text != '\0'; text++) {
+        if (static_cast<uint8_t>(*text) >= 0x80) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 List<const VehicleInfo> allVehicles() {
@@ -573,7 +584,8 @@ const VehicleInfo *infoOf(VehicleModel model) {
 
 const char *nameOf(const VehicleInfo &info) {
     const char *text = gameText(info.textKey);
-    return text ? text : info.englishName;
+    /* A game in Chinese can have English names too, maybe not written as here. The translations only know these. */
+    return text && !(isTranslated() && isPlain(text)) ? text : info.englishName;
 }
 
 const char *nameOf(VehicleKind kind) {

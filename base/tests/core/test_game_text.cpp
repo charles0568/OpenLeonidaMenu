@@ -25,6 +25,18 @@ TEST(findsTheGamesTexts) {
     CHECK_EQUAL(nameOf(buffalo), "Buffalo (2007)");
 }
 
+TEST(usesTheNameThatTheTranslationsKnow) {
+    test::startWithoutHud();
+    FakeTexts texts;
+    const VehicleInfo &buffalo = *infoOf(VehicleModel::Buffalo07);
+    texts.groups[FakeTexts::groupOf(buffalo.textKey)].put(5, buffalo.textKey, texts.plain);
+    constexpr Translation nothing;
+    useTranslation(&nothing);
+    CHECK_EQUAL(nameOf(buffalo), "'07 Buffalo");
+    useTranslation(nullptr);
+    CHECK_EQUAL(nameOf(buffalo), "Buffalo (2007)");
+}
+
 TEST(looksInTheNextGroupAfterAFullOne) {
     test::startWithoutHud();
     FakeTexts texts;

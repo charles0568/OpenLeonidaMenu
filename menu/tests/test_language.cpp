@@ -64,6 +64,23 @@ TEST(showsTheMenuInTheChosenLanguage) {
     CHECK(std::string(Translated("Vehicle Menu").text()) == "Vehicle Menu");
 }
 
+/* Only names that are nothing but letters and numbers of a model stay as they are. */
+TEST(showsTheNamesOfVehiclesInChinese) {
+    test::start("language=0");
+    test::frame();
+    int32_t same = 0;
+    for (const VehicleInfo &info : allVehicles()) {
+        const char *const name = nameOf(info);
+        same += std::strcmp(Translated(name).text(), name) == 0 ? 1 : 0;
+    }
+    CHECK(same == 19); /* such as BMX and FR36 */
+    CHECK(std::string(Translated("'95 Cheetah").text()) == "'95 獵豹");
+    CHECK(std::string(Translated("'95 Bison 900 - Style 12").text()) == "'95 野牛 900 - 樣式 12");
+    CHECK(std::string(Translated("Baller ST-D - Snapmatic").text()) == "行者 ST-D - Snapmatic");
+    test::start("language=2");
+    test::frame();
+}
+
 /* LIST_ENGLISH=1 build/tests/menu lists what is still to be translated. Most of it are names. */
 TEST(walksThroughTheMenuInChinese) {
     test::start("language=0");

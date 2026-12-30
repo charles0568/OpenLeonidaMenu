@@ -201,6 +201,10 @@ void useTranslation(const Translation *translation) {
     __atomic_store_n(&current, translation, __ATOMIC_RELEASE);
 }
 
+bool isTranslated() {
+    return __atomic_load_n(&current, __ATOMIC_ACQUIRE) != nullptr;
+}
+
 Translated::Translated(const char *text) : text_(text) {
     const Translation *const translation = __atomic_load_n(&current, __ATOMIC_ACQUIRE);
     if (!translation || !text || !hasLetters(text)) {
