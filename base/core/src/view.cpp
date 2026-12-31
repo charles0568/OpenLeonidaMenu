@@ -340,6 +340,9 @@ void fillHints(Hints &hints, const Navigation &navigation) {
     if (navigation.addButton() != 0 && canAddRow(navigation)) {
         addHint(hints, gfx::ButtonPicture::Triangle, "Triangle", "Add to");
     }
+    if (navigation.canGoToOrigin()) {
+        addHint(hints, gfx::ButtonPicture::L3, "L3", "Go to");
+    }
 }
 
 void resetView() {

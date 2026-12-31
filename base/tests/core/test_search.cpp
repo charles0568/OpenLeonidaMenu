@@ -49,6 +49,37 @@ TEST(aFoundRowWorks) {
     CHECK_EQUAL(test::flag, !before);
 }
 
+TEST(l3GoesToTheOwnPlaceOfAFoundRow) {
+    startWithKeyboard();
+    searchFor("comet");
+    CHECK(test::shows(">Go to<"));
+    test::press(buttons::l3);
+    CHECK(!test::shows(">Search: comet<"));
+    CHECK_EQUAL(selectedItem()->label(), "Comet");
+    CHECK(!test::shows(">Go to<"));
+    test::press(buttons::circle);
+    CHECK(test::shows("Garage"));
+    test::press(buttons::circle);
+    CHECK(test::shows("Main Page"));
+}
+
+TEST(l3GoesToARowThatOpensAPageAndNotIntoIt) {
+    startWithKeyboard();
+    searchFor("fast");
+    test::press(buttons::l3);
+    CHECK_EQUAL(selectedItem()->label(), "Fast (2)");
+    test::press(buttons::circle);
+    CHECK(test::shows("Main Page"));
+}
+
+TEST(l3DoesNothingWithoutAFoundRow) {
+    startWithKeyboard();
+    searchFor("xyz");
+    CHECK(!test::shows(">Go to<"));
+    test::press(buttons::l3);
+    CHECK(test::shows(">Nothing found<"));
+}
+
 TEST(aFoundRowKeepsItsPicture) {
     startWithKeyboard();
     searchFor("car b");

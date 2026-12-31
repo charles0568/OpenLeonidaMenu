@@ -351,6 +351,7 @@ int32_t Navigation::stepsAside(const Input &input, const Item &item, float secon
 void Navigation::cancelTaps() {
     searchTap_.cancel();
     addTap_.cancel();
+    originTap_.cancel();
 }
 
 /* The page on top came into view and may change its items. */
@@ -438,12 +439,18 @@ bool Navigation::canReset() const {
            ol::canReset(items[level.cursor]);
 }
 
+bool Navigation::canGoToOrigin() const {
+    const Level &level = top();
+    const List<const Item> items = level.page->items;
+    return isOpen_ && items.contains(level.cursor) && hasOrigin(*level.page, items[level.cursor]);
+}
+
 uint32_t Navigation::usedButtons() const {
     if (isPickingColor()) {
         return colorPickerButtons();
     }
     return navigationButtons | searchButton_ | addButton_ | (canReset() ? buttons::square : 0) |
-           (categories() ? buttons::l1 | buttons::r1 : 0);
+           (canGoToOrigin() ? buttons::l3 : 0) | (categories() ? buttons::l1 | buttons::r1 : 0);
 }
 
 int32_t Navigation::visibleRows() const {
@@ -589,6 +596,27 @@ void Navigation::openAt(List<const int32_t> rows) {
     finishFrame();
 }
 
+bool Navigation::goToOrigin() {
+    RowPath path;
+    OpenedRow found;
+    {
+        const ShownRows shown(*this);
+        path = selectedPath();
+        found = openRow(path);
+    }
+    if (!found) {
+        return false;
+    }
+    openAt({found.on.steps, found.on.stepCount});
+    const Page &page = *top().page;
+    const Item *const row = &page == found.on.page ? findRowById(page, path.name()) : nullptr;
+    if (row) {
+        current().cursor = static_cast<int32_t>(row - page.items.begin());
+        finishFrame();
+    }
+    return row != nullptr;
+}
+
 void Navigation::activate(const Item &item, NavigationEvents &events) {
     if (item.kind() == ItemKind::Submenu && !item.confirmFunction()) {
         if (depth_ < mostLevels) {
@@ -702,6 +730,7 @@ NavigationEvents Navigation::update(const Input &input, float seconds) {
         finishFrame();
         events.searched = searchTap_.update(input, searchButton_) && top().page != &questionPage;
         events.added = addTap_.update(input, addButton_);
+        events.located = originTap_.update(input, canGoToOrigin() ? buttons::l3 : 0);
         return events;
     }
 

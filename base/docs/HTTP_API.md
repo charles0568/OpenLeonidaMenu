@@ -115,7 +115,7 @@ a question with Yes and No, whose text is the `about` of both rows.
 | | For | Examples |
 |---|---|---|
 | **Direct requests** | Programs with their own screen | Open the menu on a page, set a value, press a row |
-| **Buttons** | A remote control for the menu on the TV | `up`, `down`, `left`, `right`, `cross`, `circle`, `square`, `triangle`, `l1`, `r1`, `r3` |
+| **Buttons** | A remote control for the menu on the TV | `up`, `down`, `left`, `right`, `cross`, `circle`, `square`, `triangle`, `l1`, `r1`, `l3`, `r3` |
 
 **Direct requests** do not depend on the layout. To get to another category, a program opens its page with
 `/v1/menu/open` and a path.

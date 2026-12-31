@@ -28,6 +28,7 @@ constexpr NamedButton namedButtons[] = {
     {.name = "triangle", .button = buttons::triangle, .picture = gfx::ButtonPicture::Triangle},
     {.name = "l1", .button = buttons::l1},
     {.name = "r1", .button = buttons::r1},
+    {.name = "l3", .button = buttons::l3, .picture = gfx::ButtonPicture::L3},
     {.name = "r3", .button = buttons::r3, .picture = gfx::ButtonPicture::R3},
 };
 

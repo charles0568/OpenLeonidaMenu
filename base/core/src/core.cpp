@@ -401,6 +401,12 @@ bool updateNavigation(bool canShow) {
         if (events.added) {
             showAddTo(navigation);
         }
+        if (events.located) {
+            endReadNotice();
+            if (!navigation.goToOrigin()) {
+                showNotice("The menu no longer has this row");
+            }
+        }
         followRequests(navigation);
         followColorRequest(navigation);
         return events.closed;

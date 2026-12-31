@@ -21,6 +21,7 @@ struct NavigationEvents {
     bool acted = false;
     bool searched = false;         /* the user wants to search on the page */
     bool added = false;            /* the user wants the row somewhere else too, such as on the quick wheel */
+    bool located = false;          /* the user wants to go to the own place of the row: see goToOrigin */
     const Item *typed = nullptr;   /* the number that the user wants to type */
     const Item *colored = nullptr; /* the user wants to pick a color for it */
     const Item *refused = nullptr; /* the user wants to use it, but it is disabled */
@@ -112,6 +113,8 @@ struct VisibleRows {
  * The search button and the one that adds a row count when they are let go of by themselves, as they may also be
  * one of the open combo.
  *
+ * L3 goes from a row that a search found, or one on quick access, to its own place in the menu.
+ *
  * Going back into the submenu that was left last finds the cursor where it was, at every level.
  * Choosing another submenu forgets that.
  *
@@ -150,6 +153,10 @@ class Navigation {
 
     /* Opens the menu as if the user chose these rows, from the first page on. */
     void openAt(List<const int32_t> rows);
+
+    /* Goes to the row under the cursor in its own place, for one of a page with rows of others. From there, Circle
+     * leads through the pages above it. Returns false when the menu no longer has it. */
+    bool goToOrigin();
 
     /* Shows a page on top of the others. The one that is shown already starts again at its first row. */
     void show(const Page &page);
@@ -215,6 +222,9 @@ class Navigation {
     /* Whether Square does something with the row under the cursor. */
     [[nodiscard]] bool canReset() const;
 
+    /* Whether L3 goes to the own place of the row under the cursor. */
+    [[nodiscard]] bool canGoToOrigin() const;
+
     /* The row under the cursor in its own place, or empty when it cannot be found again later. This may open other
      * pages: see ShownRows. */
     [[nodiscard]] RowPath selectedPath() const;
@@ -265,6 +275,7 @@ class Navigation {
     uint32_t hotkeyHold_ = 0;
     ButtonTap searchTap_;
     ButtonTap addTap_;
+    ButtonTap originTap_;
 };
 
 /* Brings back the rows of the page on the screen, if they changed while this existed. */

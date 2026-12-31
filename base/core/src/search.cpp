@@ -349,6 +349,11 @@ RowPath pathOfFound(const Item &item) {
     return path.with(id);
 }
 
+bool canBeLocated(const Item &item) {
+    const Page *const page = origins[&item - found].page;
+    return page && isSteady(*page);
+}
+
 const char *lastSearch() {
     return searched;
 }

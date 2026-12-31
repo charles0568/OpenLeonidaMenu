@@ -212,6 +212,25 @@ TEST(quickAccessHasRowsFromAnywhere) {
     CHECK(test::shows(">Quick access<"));
 }
 
+TEST(l3GoesFromQuickAccessToTheOwnPlace) {
+    const Shortcuts shortcuts("quick_access=inner/flag|garage/fast/comet|garage/gone\n");
+    test::openMenu();
+    CHECK(test::choose("Quick access"));
+    CHECK(test::select("Flag"));
+    test::press(buttons::l3);
+    test::frame();
+    CHECK(test::shows("Inner Page"));
+    CHECK_EQUAL(selectedItem()->label(), "Flag");
+    goToFirstPage();
+
+    CHECK(test::choose("Quick access"));
+    CHECK(test::select("gone (gone)"));
+    test::press(buttons::l3);
+    test::frame();
+    CHECK(test::shows("The menu no longer has this row"));
+    CHECK(test::shows(">Quick access<"));
+}
+
 TEST(aRowComesOffQuickAccessInTheSamePlace) {
     const Shortcuts shortcuts("quick_access=inner/flag|garage/fast/comet|garage/gone\n");
     openAddTo({"Quick access", "Flag"});
