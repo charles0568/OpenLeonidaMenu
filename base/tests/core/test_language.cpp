@@ -121,6 +121,81 @@ TEST(englishAsksForNothing) {
     CHECK_EQUAL(test::FakeLanguages::box().wanted, 0U);
 }
 
+const test::FakeLanguage chineseTraditional = {
+    .file = "chinese-traditional",
+    .name = "繁體中文",
+    .letters = Letters::Chinese,
+    .texts = {{"Inner", "內部"}},
+};
+
+TEST(withNoLanguageChosenTheMenuFollowsAChineseGame) {
+    test::start();
+    GameNames names("撬棍 手枪");
+    test::FakeLanguages languages({chinese});
+    languages.wait();
+    CHECK_EQUAL(shown("Inner"), "内部");
+    CHECK_EQUAL(chosenLanguage, ""); /* not written into the settings: still automatic */
+    CHECK_EQUAL(note(), "简体中文");
+    languagePage.opened(languagePage);
+    CHECK(!languagePage.items[1].isDisabled());
+}
+
+TEST(aTraditionalGameIsNeverGivenTheSimplifiedPackAutomatically) {
+    test::start();
+    GameNames names("撬棍 手槍");
+    test::FakeLanguages languages({chinese});
+    languages.wait();
+    CHECK_EQUAL(shown("Inner"), "Inner"); /* no traditional pack yet: English rather than wrong script */
+}
+
+TEST(aTraditionalGameTakesTheTraditionalPackWhenThereIsOne) {
+    test::start();
+    GameNames names("撬棍 手槍");
+    test::FakeLanguages languages({chinese, chineseTraditional});
+    languages.wait();
+    CHECK_EQUAL(shown("Inner"), "內部");
+    CHECK_EQUAL(note(), "繁體中文");
+}
+
+TEST(aSimplifiedGameIsNotGivenTheTraditionalPackWhenTheSimplifiedOneIsMissing) {
+    test::start();
+    GameNames names("撬棍 手枪");
+    test::FakeLanguages languages({chineseTraditional});
+    languages.wait();
+    CHECK_EQUAL(shown("Inner"), "Inner");
+}
+
+const test::FakeLanguage japanese = {
+    .file = "japanese",
+    .name = "日本語",
+    .letters = Letters::Japanese,
+    .texts = {{"Inner", "内部"}},
+};
+
+TEST(withNoLanguageChosenAJapaneseGameUsesAJapanesePackWhenThereIsOne) {
+    test::start();
+    GameNames names("バール");
+    test::FakeLanguages languages({japanese});
+    languages.wait();
+    CHECK_EQUAL(shown("Inner"), "内部");
+}
+
+TEST(withNoLanguageChosenAJapaneseGameUsesEnglishWithoutAJapanesePack) {
+    test::start();
+    GameNames names("バール");
+    test::FakeLanguages languages({chinese});
+    languages.wait();
+    CHECK_EQUAL(shown("Inner"), "Inner");
+}
+
+TEST(anExplicitEnglishChoiceStillWinsOverAChineseGame) {
+    test::start("language=english\n");
+    GameNames names("撬棍");
+    test::FakeLanguages languages({chinese});
+    languages.wait();
+    CHECK_EQUAL(shown("Inner"), "Inner");
+}
+
 TEST(anotherLanguageAppliesAtOnceAndIsSaved) {
     test::start();
     test::FakeLanguages languages({spanish});

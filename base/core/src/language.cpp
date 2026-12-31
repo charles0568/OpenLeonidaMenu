@@ -42,6 +42,95 @@ int32_t chosenPlace() {
 
 Letters lettersOfGame = Letters::European;
 bool areLettersKnown;
+bool canShow(const LanguageName &language);
+
+enum class Script : uint8_t { Unknown, Simplified, Traditional };
+
+/* Characters that exist only on one side: a word may share most of its letters (撬棍 is both), so read many names. */
+constexpr uint16_t codepointOf(uint8_t a, uint8_t b, uint8_t c) {
+    return static_cast<uint16_t>(((a & 0x0F) << 12) | ((b & 0x3F) << 6) | (c & 0x3F));
+}
+
+struct ScriptPair {
+    uint16_t simplified;
+    uint16_t traditional;
+};
+
+constexpr ScriptPair scriptPairs[] = {
+    {codepointOf(0xE8, 0xBD, 0xA6), codepointOf(0xE8, 0xBB, 0x8A)}, /* 车 車 */
+    {codepointOf(0xE9, 0x97, 0xA8), codepointOf(0xE9, 0x96, 0x80)}, /* 门 門 */
+    {codepointOf(0xE5, 0x9B, 0xBD), codepointOf(0xE5, 0x9C, 0x8B)}, /* 国 國 */
+    {codepointOf(0xE4, 0xBD, 0x93), codepointOf(0xE9, 0xAB, 0x94)}, /* 体 體 */
+    {codepointOf(0xE5, 0xBC, 0x80), codepointOf(0xE9, 0x96, 0x8B)}, /* 开 開 */
+    {codepointOf(0xE5, 0x85, 0xB3), codepointOf(0xE9, 0x97, 0x9C)}, /* 关 關 */
+    {codepointOf(0xE8, 0xBF, 0x99), codepointOf(0xE9, 0x80, 0x99)}, /* 这 這 */
+    {codepointOf(0xE4, 0xB8, 0xAA), codepointOf(0xE5, 0x80, 0x8B)}, /* 个 個 */
+    {codepointOf(0xE4, 0xBB, 0xAC), codepointOf(0xE5, 0x80, 0x91)}, /* 们 們 */
+    {codepointOf(0xE6, 0x97, 0xB6), codepointOf(0xE6, 0x99, 0x82)}, /* 时 時 */
+    {codepointOf(0xE9, 0x97, 0xB4), codepointOf(0xE9, 0x96, 0x93)}, /* 间 間 */
+    {codepointOf(0xE9, 0x97, 0xAE), codepointOf(0xE5, 0x95, 0x8F)}, /* 问 問 */
+    {codepointOf(0xE4, 0xBC, 0x9A), codepointOf(0xE6, 0x9C, 0x83)}, /* 会 會 */
+    {codepointOf(0xE6, 0x9C, 0xBA), codepointOf(0xE6, 0xA9, 0x9F)}, /* 机 機 */
+    {codepointOf(0xE6, 0x9E, 0xAA), codepointOf(0xE6, 0xA7, 0x8D)}, /* 枪 槍 */
+    {codepointOf(0xE5, 0xBC, 0xB9), codepointOf(0xE5, 0xBD, 0x88)}, /* 弹 彈 */
+    {codepointOf(0xE8, 0x8D, 0xAF), codepointOf(0xE8, 0x97, 0xA5)}, /* 药 藥 */
+    {codepointOf(0xE5, 0x8C, 0xBB), codepointOf(0xE9, 0x86, 0xAB)}, /* 医 醫 */
+    {codepointOf(0xE5, 0xA4, 0xB4), codepointOf(0xE9, 0xA0, 0xAD)}, /* 头 頭 */
+    {codepointOf(0xE9, 0x93, 0x81), codepointOf(0xE9, 0x90, 0xB5)}, /* 铁 鐵 */
+    {codepointOf(0xE9, 0x94, 0xA4), codepointOf(0xE9, 0x8C, 0x98)}, /* 锤 錘 */
+    {codepointOf(0xE9, 0x94, 0xAF), codepointOf(0xE9, 0x8B, 0xB8)}, /* 锯 鋸 */
+    {codepointOf(0xE4, 0xBC, 0xA4), codepointOf(0xE5, 0x82, 0xB7)}, /* 伤 傷 */
+    {codepointOf(0xE6, 0x9D, 0x80), codepointOf(0xE6, 0xAE, 0xBA)}, /* 杀 殺 */
+    {codepointOf(0xE7, 0xBC, 0x89), codepointOf(0xE7, 0xB7, 0x9D)}, /* 缉 緝 */
+    {codepointOf(0xE8, 0xB5, 0x8F), codepointOf(0xE8, 0xB3, 0x9E)}, /* 赏 賞 */
+    {codepointOf(0xE9, 0x92, 0xB1), codepointOf(0xE9, 0x8C, 0xA2)}, /* 钱 錢 */
+    {codepointOf(0xE8, 0xA3, 0x85), codepointOf(0xE8, 0xA3, 0x9D)}, /* 装 裝 */
+    {codepointOf(0xE5, 0xA4, 0x87), codepointOf(0xE5, 0x82, 0x99)}, /* 备 備 */
+    {codepointOf(0xE6, 0x8A, 0xA4), codepointOf(0xE8, 0xAD, 0xB7)}, /* 护 護 */
+    {codepointOf(0xE6, 0x88, 0x98), codepointOf(0xE6, 0x88, 0xB0)}, /* 战 戰 */
+    {codepointOf(0xE5, 0x87, 0xBB), codepointOf(0xE6, 0x93, 0x8A)}, /* 击 擊 */
+    {codepointOf(0xE9, 0x95, 0x9C), codepointOf(0xE9, 0x8F, 0xA1)}, /* 镜 鏡 */
+};
+
+void scoreScript(const char *text, int32_t &simplified, int32_t &traditional) {
+    for (const uint8_t *p = reinterpret_cast<const uint8_t *>(text); p[0] != 0; ++p) {
+        if (p[0] >= 0xE0 && p[0] < 0xF0 && p[1] != 0 && p[2] != 0) {
+            const uint16_t cp = codepointOf(p[0], p[1], p[2]);
+            for (const ScriptPair &pair : scriptPairs) {
+                if (cp == pair.simplified) {
+                    simplified++;
+                } else if (cp == pair.traditional) {
+                    traditional++;
+                }
+            }
+            p += 2;
+        }
+    }
+}
+
+Script scriptOfName(const char *name) {
+    int32_t simplified = 0;
+    int32_t traditional = 0;
+    scoreScript(name, simplified, traditional);
+    if (simplified > traditional) {
+        return Script::Simplified;
+    }
+    if (traditional > simplified) {
+        return Script::Traditional;
+    }
+    return Script::Unknown;
+}
+
+Script chineseScriptOfGame;
+bool chineseScriptKnown;
+
+Script scriptOfLanguage(const LanguageName &language) {
+    const Script byName = scriptOfName(language.name);
+    if (byName != Script::Unknown) {
+        return byName;
+    }
+    return sameText(language.file, "chinese") ? Script::Simplified : Script::Unknown;
+}
 
 /* The name of any common thing tells which language the game runs in. The game unloads its texts for a loading screen,
  * and a look at them then could crash it. Its language only changes there, so one look after each is enough. */
@@ -52,8 +141,45 @@ void learnLetters() {
     }
     if (const char *const name = gameText(infoOf(Weapon::Crowbar)->textKey)) {
         lettersOfGame = lettersOf(name);
+        chineseScriptOfGame = scriptOfName(name);
+        chineseScriptKnown = chineseScriptOfGame != Script::Unknown;
+        if (lettersOfGame == Letters::Chinese) {
+            int32_t simplified = 0;
+            int32_t traditional = 0;
+            int32_t looked = 0;
+            for (const WeaponInfo &info : allWeapons()) {
+                if (info.textKey == 0 || looked >= 24) {
+                    continue;
+                }
+                if (const char *const text = gameText(info.textKey)) {
+                    scoreScript(text, simplified, traditional);
+                    looked++;
+                }
+            }
+            if (simplified > traditional) {
+                chineseScriptOfGame = Script::Simplified;
+                chineseScriptKnown = true;
+            } else if (traditional > simplified) {
+                chineseScriptOfGame = Script::Traditional;
+                chineseScriptKnown = true;
+            }
+        }
         areLettersKnown = true;
     }
+}
+
+int32_t placeForChineseScript() {
+    if (!chineseScriptKnown || lettersOfGame != Letters::Chinese) {
+        return none;
+    }
+    for (int32_t i = 0; i < languageCount(); i++) {
+        const LanguageName &language = box().languages[i];
+        if (language.letters == Letters::Chinese && canShow(language) &&
+            scriptOfLanguage(language) == chineseScriptOfGame) {
+            return language.isAsInCode == 0 ? i : none;
+        }
+    }
+    return none;
 }
 
 bool canShow(const LanguageName &language) {
@@ -73,8 +199,26 @@ uint32_t requests;
 bool isWaiting;
 
 int32_t placeToUse() {
+    /* With no choice of its own, follow the game's letters when a matching language file is there — never another
+     * script. */
+    if (chosenLanguage[0] == '\0' && areLettersKnown && lettersOfGame != Letters::European) {
+        if (lettersOfGame == Letters::Chinese) {
+            const int32_t autoChinese = placeForChineseScript();
+            return autoChinese != none ? autoChinese : findLanguage(english);
+        }
+        for (int32_t i = 0; i < languageCount(); i++) {
+            const LanguageName &language = box().languages[i];
+            if (language.letters == lettersOfGame && canShow(language)) {
+                return language.isAsInCode == 0 ? i : none;
+            }
+        }
+        return findLanguage(english);
+    }
     const int32_t chosen = chosenPlace();
-    const int32_t place = chosen != none && canShow(box().languages[chosen]) ? chosen : findLanguage(english);
+    if (chosen != none && canShow(box().languages[chosen])) {
+        return box().languages[chosen].isAsInCode == 0 ? chosen : none;
+    }
+    const int32_t place = findLanguage(english);
     return place != none && box().languages[place].isAsInCode == 0 ? place : none;
 }
 
@@ -146,8 +290,8 @@ Item rowOf(const LanguageName &language, char (&label)[LanguageName::nameSize]) 
     TextWriter out(label);
     writeNameOf(out, language);
     const Item row = Action(Name{label}, choose).id(language.file).with(&language).checkedWhile([](const Item &item) {
-        const int32_t chosen = chosenPlace();
-        return chosen != none && &box().languages[chosen] == &item.context<LanguageName>();
+        const int32_t shown = placeToUse();
+        return shown != none && &box().languages[shown] == &item.context<LanguageName>();
     });
     switch (language.letters) {
     case Letters::Chinese:
@@ -162,6 +306,15 @@ Item rowOf(const LanguageName &language, char (&label)[LanguageName::nameSize]) 
 }
 
 void writeLanguage(TextWriter &out) {
+    if (chosenLanguage[0] == '\0') {
+        const int32_t place = placeToUse();
+        if (place != none) {
+            writeNameOf(out, box().languages[place]);
+        } else {
+            writeEnglishName(out, english);
+        }
+        return;
+    }
     const int32_t chosen = chosenPlace();
     if (chosen == none) {
         writeEnglishName(out, chosenLanguage[0] != '\0' ? chosenLanguage : english);
@@ -192,6 +345,8 @@ void resetLanguage() {
     texts = {};
     lettersOfGame = Letters::European;
     areLettersKnown = false;
+    chineseScriptOfGame = Script::Unknown;
+    chineseScriptKnown = false;
     usedPlace = none;
     looksIn = 0;
     asksIn = 0;
