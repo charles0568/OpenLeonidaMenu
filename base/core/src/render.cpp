@@ -454,6 +454,9 @@ class MenuObjects {
     /* The objects are gone with their movie, so they are forgotten rather than released. */
     void forget() { __builtin_memset(static_cast<void *>(this), 0, sizeof *this); }
 
+    /* With what the features draw. */
+    [[nodiscard]] const gfx::Object &behindMenu() const { return behindMenu_; }
+
     /* For when the movie stays. */
     void leave();
 
@@ -522,6 +525,7 @@ class MenuObjects {
     CardBarTexts cardBars_[PictureFacts::mostBars];
     ColorPickerObjects colorPicker_;
     gfx::Text overlay_[mostOverlayLines];
+    gfx::Object behindMenu_;
     gfx::Object messageLayer_; /* with the two below */
     gfx::Shape messageSheet_;
     ExplanationText message_;
@@ -557,6 +561,7 @@ void MenuObjects::leave() {
     if (ready_) {
         root_.removeChild(menu_);
         root_.removeChild(messageLayer_);
+        root_.removeChild(behindMenu_);
         for (const gfx::Text &line : overlay_) {
             root_.removeChild(line);
         }
@@ -595,6 +600,7 @@ void MenuObjects::release() {
     message_.release();
     messageSheet_.releaseShape();
     messageLayer_.release();
+    behindMenu_.release();
     title_.release();
     categoriesTitle_.release();
     textShadow_.release();
@@ -617,6 +623,10 @@ void MenuObjects::release() {
 bool MenuObjects::build() {
     if (!root_.openRoot() || !menu_.create("flash.display.Sprite") || !textShadow_.create()) {
         log("[ol] gfx root failed");
+        return false;
+    }
+    if (!behindMenu_.create("flash.display.Sprite") || !root_.addChild(behindMenu_)) {
+        log("[ol] gfx layer behind the menu failed");
         return false;
     }
     for (gfx::Text &line : overlay_) {
@@ -1179,3 +1189,11 @@ void renderMenu(const void *holder) {
 }
 
 } // namespace ol
+
+bool ol::gfx::addBehindMenu(const Object &child) {
+    return objects.behindMenu().addChild(child);
+}
+
+void ol::gfx::removeBehindMenu(const Object &child) {
+    objects.behindMenu().removeChild(child);
+}

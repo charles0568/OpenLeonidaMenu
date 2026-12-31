@@ -302,4 +302,9 @@ class ButtonIcon {
     State state_ = State::New;
 };
 
+/* Shows a drawing of a feature in front of the game's HUD, but behind the menu. Works in `render`; take it out again in
+ * `leaveHud`. */
+[[nodiscard]] bool addBehindMenu(const Object &child);
+void removeBehindMenu(const Object &child);
+
 } // namespace ol::gfx

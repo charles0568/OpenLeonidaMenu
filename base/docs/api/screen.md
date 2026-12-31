@@ -107,3 +107,6 @@ constexpr Item items[] = {
 
 `gfx.hpp` makes shapes, texts and images in the HUD, and opens the ones of the game. It is not part of `ol.hpp`, because
 it only works in a feature's `render` and `hudGone`. Read the rules in [RENDERING.md](../RENDERING.md) first.
+
+`gfx::addBehindMenu(drawing)` shows a drawing of your own in front of the game's HUD and behind the menu, so that the
+menu can always be read. Take it out with `gfx::removeBehindMenu(drawing)` in `leaveHud`.
