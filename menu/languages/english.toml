@@ -104,6 +104,7 @@ name = "English"
 "~b~{1}~s~ v{2} loaded~n~Press {3} to open" = "~b~{1}~s~ v{2} loaded~n~Press {3} to open"
 "That is not a number that fits here" = "That is not a number that fits here"
 "Search" = "Search"
+"The menu no longer has this row" = "The menu no longer has this row"
 
 # In base/core/src/explosion.cpp
 "Grenade" = "Grenade"
@@ -304,6 +305,7 @@ name = "English"
 "Close" = "Close"
 "Back" = "Back"
 "Add to" = "Add to"
+"Go to" = "Go to"
 
 # In base/core/src/weapon_list.cpp
 "Pistols" = "Pistols"
