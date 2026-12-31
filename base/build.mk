@@ -164,6 +164,11 @@ FORCE:
 
 OBJ := $(patsubst %.cpp,$(BUILD)/core/%.o,$(CORE_SRC) $(MENU_SRC)) $(BUILD)/core/themes.o
 
+# Other flags build every object again, also in a folder that BUILD names: a core that keeps records for TRACE must never
+# be left in a build whose loader has no room for them.
+$(eval $(call source_list,$(BUILD)/core.flags,$(CXX_CORE) $(CORE_FLAGS)))
+$(OBJ): $(BUILD)/core.flags
+
 $(BUILD)/core/themes.o: $(THEMES_SRC)
 	@mkdir -p $(dir $@)
 	$(call say,CXX   $<)
