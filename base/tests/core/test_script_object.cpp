@@ -91,6 +91,14 @@ TEST(doesNotCallAMethodThatIsNotAsExpected) {
     CHECK(!ScriptObject::service(name, shop).has(last));
 }
 
+TEST(knowsWhereTheCodeIs) {
+    start();
+    const uintptr_t code = ScriptObject::service(name, shop).code();
+    CHECK_EQUAL(code + 0x40, reinterpret_cast<uintptr_t>(Objects::codeAt(0x40)));
+    CHECK_EQUAL(memory::read<uint64_t>(code + 0x40), add.starts);
+    CHECK_EQUAL(ScriptObject().code(), 0U);
+}
+
 TEST(waitsUntilTheScriptCanRun) {
     start();
     Objects::setState(Objects::owner, 7);

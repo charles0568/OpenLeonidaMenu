@@ -124,6 +124,7 @@ class ScriptObjects {
 
     /* As in another version of the game. */
     static void changeCode(uint32_t place) { code_[place] ^= 1U; }
+    static uint8_t *codeAt(uint32_t place) { return code_ + place; }
     static void setState(uint32_t script, uint8_t state) { threads_[script].data[0x34c] = state; }
     static void run(uint32_t script) {
         script_ = reinterpret_cast<uintptr_t>(threads_[script].data);

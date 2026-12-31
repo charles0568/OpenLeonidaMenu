@@ -48,6 +48,10 @@ class ScriptObject {
     explicit operator bool() const { return address_ != 0; }
     [[nodiscard]] uintptr_t address() const { return address_; }
 
+    /* Where the code of its program begins, or 0. A place in it is counted like the one of a method. The scripts read
+     * it as data, and a load brings it anew, so do not keep the address. */
+    [[nodiscard]] uintptr_t code() const;
+
     /* Whether the game has this method where it is expected. */
     [[nodiscard]] bool has(const Method &method) const;
 

@@ -224,6 +224,12 @@ ScriptObject ScriptObject::member(uint32_t place, const Kind &kind) const {
     return isOf(object, kind) ? ScriptObject(object, script_) : ScriptObject();
 }
 
+uintptr_t ScriptObject::code() const {
+    const uintptr_t itsClass = address_ != 0 ? memory::readPointer(address_) : 0;
+    const uintptr_t program = itsClass != 0 ? memory::readPointer(itsClass + classProgram) : 0;
+    return program != 0 ? memory::readPointer(program + programCode) : 0;
+}
+
 bool ScriptObject::has(const Method &method) const {
     return address_ != 0 && codeOf(address_, method).program != 0;
 }
