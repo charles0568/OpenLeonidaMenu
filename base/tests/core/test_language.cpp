@@ -10,6 +10,7 @@
 #include "core/notice.hpp"
 #include "ol/ol.hpp"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -52,12 +53,34 @@ const test::FakeLanguage chinese = {
     .texts = {{"Inner", "内部"}},
 };
 
+const test::FakeLanguage traditional = {
+    .file = "chinese-traditional",
+    .name = "繁體中文",
+    .letters = Letters::Chinese,
+    .texts = {{"Inner", "內部"}},
+};
+
+const test::FakeLanguage japanese = {
+    .file = "japanese",
+    .name = "日本語",
+    .letters = Letters::Japanese,
+    .texts = {{"Inner", "内側"}},
+};
+
 /* Beside the row that leads to the languages. */
 std::string note() {
     char out[LanguageName::nameSize];
     TextWriter writer(out);
     languagePage.note(writer);
     return out;
+}
+
+/* The one with the check mark on the page of the languages. */
+std::string checkedRow() {
+    languagePage.opened(languagePage);
+    const auto isChecked = [](const Item &row) { return row.currentIcon().texture == icons::check; };
+    const auto *const row = std::ranges::find_if(languagePage.items, isChecked);
+    return row != languagePage.items.end() ? row->label() : "";
 }
 
 std::string shown(const RowText &text) {
@@ -77,12 +100,13 @@ struct SpanishMenu {
     std::unique_ptr<test::FakeLanguages> languages;
 };
 
-/* The game's file of texts, with the one that tells its language. */
+/* The game's file of texts, with the two that tell its language. */
 class GameNames {
   public:
-    explicit GameNames(const char *crowbar) {
-        const uint32_t key = infoOf(Weapon::Crowbar)->textKey;
-        texts_.groups[test::FakeTexts::groupOf(key)].put(3, key, texts_.plain);
+    explicit GameNames(const char *crowbar, const char *basketball = "Basketball") {
+        put(3, Weapon::Crowbar, texts_.plain);
+        ball_ = {.kind = &texts_.plainKind, .textOrCount = basketball, .forms = nullptr};
+        put(4, Weapon::Basketball, ball_);
         load(crowbar);
     }
 
@@ -95,7 +119,13 @@ class GameNames {
     void unload() { texts_.list.entries = reinterpret_cast<const void *>(0x10000); }
 
   private:
+    void put(int32_t slot, Weapon weapon, const test::FakeTexts::Text &text) {
+        const uint32_t key = infoOf(weapon)->textKey;
+        texts_.groups[test::FakeTexts::groupOf(key)].put(slot, key, text);
+    }
+
     test::FakeTexts texts_;
+    test::FakeTexts::Text ball_;
 };
 
 } // namespace
@@ -121,77 +151,58 @@ TEST(englishAsksForNothing) {
     CHECK_EQUAL(test::FakeLanguages::box().wanted, 0U);
 }
 
-const test::FakeLanguage chineseTraditional = {
-    .file = "chinese-traditional",
-    .name = "繁體中文",
-    .letters = Letters::Chinese,
-    .texts = {{"Inner", "內部"}},
-};
-
-TEST(withNoLanguageChosenTheMenuFollowsAChineseGame) {
-    test::start();
-    GameNames names("撬棍 手枪");
-    test::FakeLanguages languages({chinese});
-    languages.wait();
-    CHECK_EQUAL(shown("Inner"), "内部");
-    CHECK_EQUAL(chosenLanguage, ""); /* not written into the settings: still automatic */
-    CHECK_EQUAL(note(), "简体中文");
-    languagePage.opened(languagePage);
-    CHECK(!languagePage.items[1].isDisabled());
+TEST(untilThePlayerChoosesTheMenuIsInTheLanguageOfTheGame) {
+    struct Game {
+        const char *crowbar;
+        const char *basketball;
+        const char *expected;
+    };
+    for (const Game &game : {Game{"撬棍", "篮球", "简体中文"},
+                             {"撬棍", "籃球", "繁體中文"},
+                             {"バール", "バスケットボール", "日本語"},
+                             {"쇠지렛대", "농구공", "English"}, /* no file */
+                             {"Palanca", "Balón de baloncesto", "English"}}) {
+        test::start();
+        const GameNames names(game.crowbar, game.basketball);
+        test::FakeLanguages languages({chinese, traditional, japanese, spanish});
+        languages.wait();
+        CHECK_EQUAL(note(), game.expected);
+        CHECK_EQUAL(checkedRow(), game.expected);
+        CHECK_EQUAL(chosenLanguage, "");
+    }
 }
 
-TEST(aTraditionalGameIsNeverGivenTheSimplifiedPackAutomatically) {
+TEST(aGameInOneKindOfChineseDoesNotTakeTheOther) {
     test::start();
-    GameNames names("撬棍 手槍");
-    test::FakeLanguages languages({chinese});
-    languages.wait();
-    CHECK_EQUAL(shown("Inner"), "Inner"); /* no traditional pack yet: English rather than wrong script */
-}
-
-TEST(aTraditionalGameTakesTheTraditionalPackWhenThereIsOne) {
-    test::start();
-    GameNames names("撬棍 手槍");
-    test::FakeLanguages languages({chinese, chineseTraditional});
-    languages.wait();
-    CHECK_EQUAL(shown("Inner"), "內部");
-    CHECK_EQUAL(note(), "繁體中文");
-}
-
-TEST(aSimplifiedGameIsNotGivenTheTraditionalPackWhenTheSimplifiedOneIsMissing) {
-    test::start();
-    GameNames names("撬棍 手枪");
-    test::FakeLanguages languages({chineseTraditional});
-    languages.wait();
-    CHECK_EQUAL(shown("Inner"), "Inner");
-}
-
-const test::FakeLanguage japanese = {
-    .file = "japanese",
-    .name = "日本語",
-    .letters = Letters::Japanese,
-    .texts = {{"Inner", "内部"}},
-};
-
-TEST(withNoLanguageChosenAJapaneseGameUsesAJapanesePackWhenThereIsOne) {
-    test::start();
-    GameNames names("バール");
-    test::FakeLanguages languages({japanese});
-    languages.wait();
-    CHECK_EQUAL(shown("Inner"), "内部");
-}
-
-TEST(withNoLanguageChosenAJapaneseGameUsesEnglishWithoutAJapanesePack) {
-    test::start();
-    GameNames names("バール");
+    const GameNames names("撬棍", "籃球");
     test::FakeLanguages languages({chinese});
     languages.wait();
     CHECK_EQUAL(shown("Inner"), "Inner");
+    CHECK_EQUAL(checkedRow(), "English");
+    CHECK_EQUAL(languages.answers(), 0);
 }
 
-TEST(anExplicitEnglishChoiceStillWinsOverAChineseGame) {
+TEST(theChoiceOfThePlayerCountsMoreThanTheGame) {
     test::start("language=english\n");
-    GameNames names("撬棍");
+    const GameNames names("撬棍", "篮球");
     test::FakeLanguages languages({chinese});
+    languages.wait();
+    CHECK_EQUAL(shown("Inner"), "Inner");
+    CHECK_EQUAL(checkedRow(), "English");
+}
+
+TEST(theLanguageOfTheGameStaysWhileItLoads) {
+    test::start();
+    GameNames names("撬棍", "篮球");
+    test::FakeLanguages languages({chinese});
+    languages.wait();
+    CHECK_EQUAL(shown("Inner"), "内部");
+    test::game.loading = 1;
+    names.unload();
+    languages.wait();
+    CHECK_EQUAL(shown("Inner"), "内部");
+    names.load("Palanca");
+    test::game.loading = 0;
     languages.wait();
     CHECK_EQUAL(shown("Inner"), "Inner");
 }

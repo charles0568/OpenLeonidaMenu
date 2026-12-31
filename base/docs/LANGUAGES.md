@@ -19,6 +19,9 @@ that is there: it is a text file, which you copy to the console.
 4. Send the menu to the console again. It looks for new files only when it starts, but the game can stay open.
 5. In the menu, go to *Settings > Language* and choose yours.
 
+Until you choose one, the menu is in the language of the game when that is Chinese, Japanese or Korean and there is a file
+for it. In other languages it starts in English, as their letters do not tell which one it is.
+
 When you change the file later, choose the language again. The menu reads it each time, and shows the new texts at once.
 
 A file with the name of a built-in language takes its place as a whole. English has a file too, so you can also change
@@ -67,6 +70,8 @@ one of them. The menu sees in the `name` which letters your language needs, or y
 name = "简体中文"
 letters = "chinese"         # or "japanese" or "korean"
 ```
+
+Give a file in traditional Chinese the name "繁體中文", as the menu tells the two kinds of Chinese apart by it.
 
 While the game does not have them, the language cannot be chosen, and its row says why. If it was chosen before, the menu
 is in English until the game has them again. Other letters, such as Arabic ones, cannot be shown.

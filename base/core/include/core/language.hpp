@@ -6,7 +6,7 @@
 
 namespace ol {
 
-/* The file of the chosen language, or empty for English. */
+/* The file of the chosen language, or empty until the player chooses one. */
 extern char chosenLanguage[LanguageName::fileSize];
 
 void resetLanguage();
