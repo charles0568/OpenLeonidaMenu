@@ -87,7 +87,7 @@ void putOffsets() {
 void putRest(const OffsetId *needs) {
     for (; needs->index != 0; needs++) {
         if (!needs->isKnown()) {
-            put(*needs, +[](NativeContext * /*context*/) {});
+            put(*needs, +[](NativeContext * /*context*/) -> uintptr_t { return 0; });
         }
     }
 }

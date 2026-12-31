@@ -111,7 +111,7 @@ inline void put(ValueId id, uint64_t value) {
     game.host.offsets[id.index] = value;
 }
 
-/* Makes a list known, for a menu item that needs all of it. What has no place yet is a function that does nothing. */
+/* Makes a list known, for a menu item that needs all of it. What has no place yet is a function that returns 0. */
 void putRest(const OffsetId *needs);
 
 /* As in a game version that does not have it. */
