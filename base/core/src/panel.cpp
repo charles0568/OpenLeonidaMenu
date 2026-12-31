@@ -18,7 +18,7 @@ constexpr int32_t anchorRight = 3609;
 constexpr int32_t anchorTop = 367;
 
 constexpr int32_t hintsHeight = 60;
-constexpr int32_t lastRowGap = 6;       /* under it, when no button hints follow */
+constexpr int32_t lastRowGap = 6;       /* under it, about as wide as beside the selected row */
 constexpr int32_t captionHeight = 65;   /* of the card */
 constexpr float stripGap = 8.0F;        /* between the panel and what stands above or under it */
 constexpr int32_t categoriesShare = 60; /* percent of the width of the page */
@@ -45,8 +45,7 @@ int32_t hintsOf(const Theme &theme) {
 
 /* What follows the last row of the page. */
 int32_t pageEndOf(const Theme &theme) {
-    const int32_t hints = hintsOf(theme);
-    return hints > 0 ? hints : scaled(theme, lastRowGap);
+    return scaled(theme, lastRowGap) + hintsOf(theme);
 }
 
 bool hasCategories(const Theme &theme) {
