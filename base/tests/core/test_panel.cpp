@@ -14,7 +14,7 @@ Panel panelWith(int32_t rows) {
     return {config.theme, rows};
 }
 
-constexpr float lastRowGap = 7.0F; /* under it */
+constexpr float rowsGap = 7.0F; /* above the first and under the last */
 
 Card card(int32_t bars = 0) {
     return {config.theme, panelWith(5), bars};
@@ -32,12 +32,13 @@ TEST(defaultPlace) {
     CHECK_EQUAL(panel.frame.x, 2804.0F);
     CHECK_EQUAL(panel.frame.y, 367.0F);
     CHECK_EQUAL(panel.frame.width, 805.0F);
-    CHECK_EQUAL(panel.frame.height, 218.0F + (18.0F * 64.0F) + lastRowGap + 69.0F);
+    CHECK_EQUAL(panel.frame.height, 218.0F + (18.0F * 64.0F) + (2.0F * rowsGap) + 69.0F);
     CHECK_EQUAL(panel.header.height, 218.0F);
     CHECK_EQUAL(panel.firstRow.height, 64.0F);
+    CHECK_EQUAL(panel.firstRow.y, panel.titleBar.bottom() + rowsGap);
     CHECK_EQUAL(panel.hints.height, 69.0F);
     CHECK_EQUAL(panel.hints.bottom(), panel.frame.bottom());
-    CHECK_EQUAL(panel.row(17).y + lastRowGap, panel.hints.y);
+    CHECK_EQUAL(panel.row(17).y + rowsGap, panel.hints.y);
     CHECK_EQUAL(panel.content, panel.scale);
     CHECK_EQUAL(Panel::fittingRows(config.theme), 19);
 }
@@ -150,7 +151,7 @@ TEST(partsThatAreSwitchedOffTakeNoRoom) {
     config.theme.hints = static_cast<int32_t>(HintPlace::Off);
     const Panel panel = panelWith(5);
     CHECK_EQUAL(panel.titleBar.y, panel.frame.y);
-    CHECK_EQUAL(panel.row(4).bottom() + lastRowGap, panel.frame.bottom());
+    CHECK_EQUAL(panel.row(4).bottom() + rowsGap, panel.frame.bottom());
     CHECK_EQUAL(panel.frame.height, whole.frame.height - whole.header.height - whole.hints.height);
     CHECK_EQUAL(card().caption.height, 75.0F);
 }
@@ -160,7 +161,7 @@ TEST(hintsCanBeAtTheBottomOfTheScreen) {
     config.theme.hints = static_cast<int32_t>(HintPlace::ScreenBottom);
     const Panel panel = panelWith(5);
     CHECK_EQUAL(panel.hints.y, lowest);
-    CHECK_EQUAL(panel.row(4).bottom() + lastRowGap, panel.frame.bottom());
+    CHECK_EQUAL(panel.row(4).bottom() + rowsGap, panel.frame.bottom());
 }
 
 TEST(aNumberOfTheThemeCanBeReplaced) {
@@ -213,7 +214,7 @@ TEST(theCategoriesStandLeftOfThePage) {
     CHECK_EQUAL(page.titleBar.y, page.frame.y);
     CHECK_EQUAL(page.frame.y, categories.frame.y);
     CHECK_EQUAL(categories.frame.y, classic.frame.y);
-    CHECK_EQUAL(categories.row(13).bottom() + lastRowGap, categories.frame.bottom());
+    CHECK_EQUAL(categories.row(13).bottom() + rowsGap, categories.frame.bottom());
     CHECK_EQUAL(card().frame.right(), page.left - 48.0F);
 
     config.theme.anchor = static_cast<int32_t>(Anchor::Left);
@@ -244,9 +245,9 @@ TEST(aPageIsNeverHigherThanTheCategories) {
 TEST(hintsAreBelowThePageBesideTheCategories) {
     test::startWithoutHud();
     config.theme.style = static_cast<int32_t>(MenuStyle::Categories);
-    CHECK_EQUAL(panelWith(5).hints.y, panelWith(5).row(4).bottom() + lastRowGap);
+    CHECK_EQUAL(panelWith(5).hints.y, panelWith(5).row(4).bottom() + rowsGap);
     CHECK_EQUAL(panelWith(5).hints.bottom(), panelWith(5).frame.bottom());
 
     config.theme.hints = static_cast<int32_t>(HintPlace::Off);
-    CHECK_EQUAL(panelWith(5).row(4).bottom() + lastRowGap, panelWith(5).frame.bottom());
+    CHECK_EQUAL(panelWith(5).row(4).bottom() + rowsGap, panelWith(5).frame.bottom());
 }

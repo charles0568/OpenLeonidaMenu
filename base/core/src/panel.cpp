@@ -18,7 +18,7 @@ constexpr int32_t anchorRight = 3609;
 constexpr int32_t anchorTop = 367;
 
 constexpr int32_t hintsHeight = 60;
-constexpr int32_t lastRowGap = 6;       /* under it, about as wide as beside the selected row */
+constexpr int32_t rowsGap = 6;          /* above the first and under the last, about as wide as beside a selected one */
 constexpr int32_t captionHeight = 65;   /* of the card */
 constexpr float stripGap = 8.0F;        /* between the panel and what stands above or under it */
 constexpr int32_t categoriesShare = 60; /* percent of the width of the page */
@@ -43,11 +43,6 @@ int32_t hintsOf(const Theme &theme) {
     return theme.hints == static_cast<int32_t>(HintPlace::InMenu) ? scaled(theme, hintsHeight) : 0;
 }
 
-/* What follows the last row of the page. */
-int32_t pageEndOf(const Theme &theme) {
-    return scaled(theme, lastRowGap) + hintsOf(theme);
-}
-
 bool hasCategories(const Theme &theme) {
     return theme.style == static_cast<int32_t>(MenuStyle::Categories);
 }
@@ -59,15 +54,15 @@ int32_t pageHeaderOf(const Theme &theme) {
 
 /* Of the title, the rows and what else there is. */
 int32_t heightOf(const Theme &theme, int32_t rowCount, int32_t others) {
-    return ((rowCount + 1) * scaled(theme, rowHeightOf(theme))) + others;
+    return ((rowCount + 1) * scaled(theme, rowHeightOf(theme))) + (2 * scaled(theme, rowsGap)) + others;
 }
 
 int32_t pageHeight(const Theme &theme, int32_t rowCount) {
-    return heightOf(theme, rowCount, pageHeaderOf(theme) + pageEndOf(theme));
+    return heightOf(theme, rowCount, pageHeaderOf(theme) + hintsOf(theme));
 }
 
 int32_t categoriesHeight(const Theme &theme, int32_t rowCount) {
-    return heightOf(theme, rowCount, headerOf(theme) + scaled(theme, lastRowGap));
+    return heightOf(theme, rowCount, headerOf(theme));
 }
 
 /* Of the higher one of the two panels. */
@@ -219,7 +214,7 @@ void Panel::divide(const Theme &theme, int32_t headerHeight) {
     header = frame;
     header.height = static_cast<float>(headerHeight);
     titleBar = below(header, rowHeight);
-    firstRow = below(titleBar, rowHeight);
+    firstRow = below(titleBar, rowHeight).moved(0.0F, static_cast<float>(scaled(theme, rowsGap)));
 }
 
 /* It is right of a menu without enough room at its left, and narrower where there is not enough at both sides. */
