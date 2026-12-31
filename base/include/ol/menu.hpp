@@ -642,6 +642,10 @@ bool isMenuOpen();
 /* Goes back to the page before this one, like Circle, for a page on which the player only picks something. */
 void closePage();
 
+/* The same for a page or any that was opened from it, such as the group of a catalog where the player picked an entry.
+ * Does nothing while the menu is on other pages. */
+void closePage(const Page &page);
+
 /* The row under the cursor, for a page that shows in the world what its rows stand for. nullptr while the menu is
  * closed. */
 const Item *selectedItem();

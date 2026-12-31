@@ -173,6 +173,9 @@ class Navigation {
     /* Like Circle, but does not close the menu. */
     void goBack();
 
+    /* Goes to the page before this one, if this one or a page that was opened from it is shown. */
+    void leave(const Page &page);
+
     /* 0 for none. */
     void setSearchButton(uint32_t button) { searchButton_ = button; }
     void setAddButton(uint32_t button) { addButton_ = button; }

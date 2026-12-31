@@ -180,8 +180,10 @@ saturation and value, which `rgbOf` turns back into the same color.
 `isMenuOpen()` tells whether the menu is open. `selectedItem()` is the row under the cursor, or `nullptr` while it is
 closed. A feature can use it to show in the world what the row stands for. `isPageOpen(page)` tells whether the menu is
 open on a page, or on one that was opened from it: for what should end when the player leaves the page. A menu that was
-closed opens on the same page again. `closePage()` goes back to the page before, for one on which the player only picks
-something.
+closed opens on the same page again.
+
+`closePage()` goes back to the page before, for one on which the player only picks something. `closePage(page)` leaves
+that page also from those that were opened from it, such as the group of a catalog.
 
 ## A window
 

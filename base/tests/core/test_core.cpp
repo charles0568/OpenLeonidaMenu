@@ -628,3 +628,21 @@ TEST(aFeatureClosesThePageItIsOn) {
     test::frame();
     CHECK(test::shows(">Main Page<"));
 }
+
+TEST(aFeatureClosesAPageFromTheOnesBelowIt) {
+    test::start();
+    test::openMenu();
+    static const Page *garage;
+    CHECK(test::select("Garage"));
+    garage = &selectedItem()->page();
+    test::press(buttons::cross);
+    CHECK(test::choose("Fast (2)"));
+    CHECK(isPageOpen(*garage));
+    test::onFrame = [] { closePage(*garage); };
+    test::frame();
+    test::frame(); /* it is not open any more, so nothing happens */
+    test::onFrame = nullptr;
+    test::frame();
+    CHECK(test::shows(">Main Page<"));
+    CHECK_EQUAL(selectedItem()->label(), "Garage");
+}

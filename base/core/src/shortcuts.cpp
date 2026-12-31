@@ -156,6 +156,7 @@ LabelRoom<96> pinLabel;
 RowText pinText;
 
 const Page *requestedPage;
+const Page *leftPage; /* to go to the page before it */
 bool isBackRequested;
 
 constexpr const char *notForNumbers = "Not for a number";
@@ -312,16 +313,24 @@ void closePage() {
     requestBack();
 }
 
+void closePage(const Page &page) {
+    leftPage = &page;
+}
+
 void followRequests(Navigation &navigation) {
     const Page *const page = requestedPage;
+    const Page *const left = leftPage;
     const bool goesBack = isBackRequested;
     requestedPage = nullptr;
+    leftPage = nullptr;
     isBackRequested = false;
     if (!navigation.isOpen()) {
         return;
     }
     if (page) {
         navigation.show(*page);
+    } else if (left) {
+        navigation.leave(*left);
     } else if (goesBack) {
         navigation.goBack();
     }
@@ -330,6 +339,7 @@ void followRequests(Navigation &navigation) {
 void resetShortcuts() {
     added = {};
     requestedPage = nullptr;
+    leftPage = nullptr;
     isBackRequested = false;
     resetQuickAccess();
     resetUses();

@@ -548,6 +548,16 @@ void Navigation::goBack() {
     }
 }
 
+void Navigation::leave(const Page &page) {
+    for (int32_t i = 1; i < depth_; i++) {
+        if (levels_[i].page == &page) {
+            depth_ = i;
+            comeBack();
+            return;
+        }
+    }
+}
+
 void Navigation::reload() {
     if (isOpen_) {
         comeBack();
