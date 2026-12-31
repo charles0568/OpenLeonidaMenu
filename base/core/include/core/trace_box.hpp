@@ -34,7 +34,7 @@ struct TraceBox {
     static constexpr uint32_t recordCount = 4096;
 
     volatile uint32_t written; /* so many in all. The place is this % recordCount, and it counts after the record. */
-    volatile uint32_t missed;  /* those that another thread had at the same moment */
+    volatile uint32_t missed;  /* changes that came while another thread wrote a record */
     Record records[recordCount];
 };
 

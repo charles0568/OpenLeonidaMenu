@@ -278,8 +278,10 @@ HttpAnswer MenuApi::info() const {
     const bool isInGame = readNumber(offsetof(ApiBox, isInGame)) != 0;
     return {.body = R"({"api":1,"menu":)" + quoted(version::menuName) + R"(,"version":)" + quoted(version::menu) +
                     R"(,"base":)" + quoted(version::base) + R"(,"build":)" + quoted(version::build) +
-                    (trace::level >= 1 ? R"(,"trace":)" + std::to_string(trace::level) : "") + R"(,"inGame":)" +
-                    (isInGame ? "true" : "false") + R"(,"frames":{"game":)" +
+#if OL_TRACE >= 1
+                    R"(,"trace":)" + std::to_string(trace::level) +
+#endif
+                    R"(,"inGame":)" + (isInGame ? "true" : "false") + R"(,"frames":{"game":)" +
                     std::to_string(readNumber(offsetof(ApiBox, gameFrames))) + R"(,"menu":)" +
                     std::to_string(readNumber(offsetof(ApiBox, menuFrames))) + "}}"};
 }
@@ -405,34 +407,53 @@ std::string traceJson(const TraceBox::Record &record) {
            hex(std::span(record.after, after)) + "}";
 }
 
+std::string countJson(const char *kind, uint32_t count) {
+    return std::string(R"({"kind":")") + kind + R"(","times":)" + std::to_string(count) + "}";
+}
+
 } // namespace
+
+uint32_t MenuApi::readTrace(size_t place) const {
+    return process_.read<uint32_t>(traceBox_ + place).value_or(0);
+}
 
 /* What the menu changed in the game, as events with the name "trace". Only a build with TRACE has any. */
 void MenuApi::passTrace() {
+    constexpr uint32_t room = TraceBox::recordCount;
     constexpr uint32_t mostAtOnce = 256; /* the rest follows 10 ms later, and nobody waits for an answer meanwhile */
     if (traceBox_ == 0) {
         return;
     }
-    const uint32_t written = process_.read<uint32_t>(traceBox_ + offsetof(TraceBox, written)).value_or(0);
+    const uint32_t written = readTrace(offsetof(TraceBox, written));
+    const uint32_t missed = readTrace(offsetof(TraceBox, missed));
     if (listeners_ == 0) {
         traceRead_ = written;
+        traceMissed_ = missed;
         return;
     }
-    if (written - traceRead_ > TraceBox::recordCount) {
-        const uint32_t lost = written - traceRead_ - TraceBox::recordCount;
-        server_->sendEvent("trace", R"({"kind":"lost","times":)" + std::to_string(lost) + "}");
-        traceRead_ += lost;
+    if (missed != traceMissed_) {
+        server_->sendEvent("trace", countJson("missed", missed - traceMissed_));
+        traceMissed_ = missed;
     }
-    for (uint32_t i = 0; i < mostAtOnce && traceRead_ != written; i++) {
-        const size_t place =
-            offsetof(TraceBox, records) + ((traceRead_ % TraceBox::recordCount) * sizeof(TraceBox::Record));
-        const auto record = process_.read<TraceBox::Record>(traceBox_ + place);
-        if (!record) {
-            break;
-        }
-        traceRead_++;
-        server_->sendEvent("trace", traceJson(*record));
+
+    const uint32_t first = traceRead_ % room;
+    const uint32_t count = std::min({written - traceRead_, mostAtOnce, room - first});
+    std::array<TraceBox::Record, mostAtOnce> records;
+    const std::span bytes(reinterpret_cast<uint8_t *>(records.data()), count * sizeof(TraceBox::Record));
+    if (count == 0 ||
+        !process_.readBytes(traceBox_ + offsetof(TraceBox, records) + (first * sizeof(TraceBox::Record)), bytes)) {
+        return;
     }
+    /* The core goes on meanwhile. What it has written over by now is lost, and so is the one it may be writing over. */
+    const uint32_t waiting = readTrace(offsetof(TraceBox, written)) - traceRead_;
+    const uint32_t lost = waiting >= room ? waiting - room + 1 : 0;
+    if (lost != 0) {
+        server_->sendEvent("trace", countJson("lost", lost));
+    }
+    for (uint32_t i = lost; i < count; i++) {
+        server_->sendEvent("trace", traceJson(records[i]));
+    }
+    traceRead_ += std::max(count, lost);
 }
 
 #endif

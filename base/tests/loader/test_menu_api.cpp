@@ -253,8 +253,12 @@ TEST(passesOnWhatTheMenuChangedInTheGame) {
         "event: trace\ndata: {\"kind\":\"native\",\"frame\":9,\"address\":\"0x400010\",\"from\":\"0xdef\","
         "\"size\":1,\"times\":2,\"before\":\"0500000000000000\",\"after\":\"01000000000000000000000000000000\"}\n\n"));
 
+    trace.missed = 3;
+    CHECK(stream.received(core).ends_with("event: trace\ndata: {\"kind\":\"missed\",\"times\":3}\n\n"));
+
+    /* Ten were written over, and the core may be at the eleventh. */
     trace.written = 4 + TraceBox::recordCount + 10;
-    CHECK(has(stream.received(core), "event: trace\ndata: {\"kind\":\"lost\",\"times\":10}\n\n"));
+    CHECK(has(stream.received(core), "event: trace\ndata: {\"kind\":\"lost\",\"times\":11}\n\n"));
 }
 
 TEST(tellsTheCoreWhenNobodyListensAnyMore) {

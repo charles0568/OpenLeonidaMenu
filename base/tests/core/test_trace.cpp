@@ -132,6 +132,14 @@ TEST(tellsTheSameAgainAfterAWhileAndToANewListener) {
     write();
     CHECK_EQUAL(listener.count(), 7U);
     CHECK_EQUAL(listener.record(6).times, 2U);
+
+    host()->shared->api.listeners = 0; /* the last one leaves, and another comes at once */
+    write();
+    CHECK_EQUAL(listener.count(), 7U);
+    host()->shared->api.listeners = 1;
+    write();
+    CHECK_EQUAL(listener.count(), 8U);
+    CHECK_EQUAL(listener.record(7).times, 1U);
 }
 
 TEST(tellsAWriteThatIsRefused) {
@@ -180,6 +188,18 @@ TEST(tellsACallAboutSomebodyElseFromTheSamePlace) {
     }
     CHECK_EQUAL(aboutPartner, 3U);
     CHECK_EQUAL(listener.count(), 7U);
+}
+
+/* A position is no entity, and is new in most frames. */
+TEST(tellsACallWithAPositionOnlyNowAndThen) {
+    using Height = test::Recorded<natives::surfaceHeight>;
+    const Listener listener;
+    Height::use();
+    for (int32_t frame = 0; frame < 9; frame++) {
+        const Vec3 position = {.x = -120.5F, .y = 75.25F, .z = 10.0F + static_cast<float>(frame)};
+        static_cast<void>(natives::surfaceHeight.call<bool>(position, 1));
+    }
+    CHECK_EQUAL(listener.count(), 4U);
 }
 
 TEST(goesOnFromTheStartWhenTheRoomIsUsedUp) {

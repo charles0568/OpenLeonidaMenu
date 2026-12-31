@@ -3,7 +3,14 @@
 
 .DEFAULT_GOAL := payload
 
-BUILD     := build
+# A build with TRACE tells programs that listen to the HTTP API what the menu changes in the game: base/docs/TRACE.md.
+# It has a folder of its own, so that nothing of it gets into a usual build.
+ifneq ($(filter-out 0 1 2,$(TRACE)),)
+$(error TRACE is 1 or 2, or 0 for a usual build)
+endif
+TRACE_LEVEL := $(filter 1 2,$(TRACE))
+
+BUILD     := build$(addprefix /trace-,$(TRACE_LEVEL))
 GENERATED := $(BUILD)/generated
 PAYLOAD   := $(BUILD)/$(MENU_ID).elf
 
@@ -52,7 +59,7 @@ help:
 	@echo 'make                build the payload with debug information, $(PAYLOAD) (needs PS5_PAYLOAD_SDK)'
 	@echo 'make release        build it to give away: no debug information, named after version and commit'
 	@echo 'make deploy         send it to the console: PS5_HOST=<address>'
-	@echo 'make TRACE=1        after make clean: a build that tells what it changes in the game, see base/docs/TRACE.md'
+	@echo 'make TRACE=1        build one that tells what it changes in the game, in build/trace-1/: base/docs/TRACE.md'
 	@echo 'make image          build only the part that runs inside the game'
 	@echo 'make test           run all tests; test-base, test-menu and test-docs run a part'
 	@echo 'make texts          bring menu/languages/english.toml up to date, and tell what the other languages lack'
@@ -79,7 +86,7 @@ $(VERSION_HDR): base/VERSION menu/VERSION menu/config.mk base/tools/gen_version.
 
 # Apart from the version, as few files should build again after a commit.
 $(BUILD_HDR): base/tools/gen_build.py FORCE
-	$(Q)$(PY) base/tools/gen_build.py --commit '$(COMMIT)$(if $(TRACE),-trace)' --out $@
+	$(Q)$(PY) base/tools/gen_build.py --commit '$(COMMIT)$(if $(TRACE_LEVEL),-trace)' --out $@
 
 # --- Themes --------------------------------------------------------------------------------------
 # The folders in menu/themes/ are read by the code that reads those of players, in a tool that runs on the computer.
@@ -138,12 +145,11 @@ CORE_FLAGS := --target=x86_64-unknown-none-elf -ffreestanding -nostdinc++ -fno-b
                -fPIE -fvisibility=hidden -ffunction-sections -fdata-sections -Os \
                $(LANGUAGE) $(WARNINGS) $(PUBLIC_INC)
 
-# Tells programs that listen to the HTTP API what the menu changes in the game: base/docs/TRACE.md. Never for a release.
-ifneq ($(TRACE),)
+ifneq ($(TRACE_LEVEL),)
 ifneq ($(filter release,$(MAKECMDGOALS)),)
 $(error A build with TRACE is not for a release: it is slower and tells the network what the player does. Leave TRACE out)
 endif
-CORE_FLAGS += -DOL_TRACE=$(TRACE)
+CORE_FLAGS += -DOL_TRACE=$(TRACE_LEVEL)
 endif
 
 # A file with the list of sources, so that removing one builds again: $(call source_list,file,list).
@@ -303,10 +309,11 @@ format:
 format-check:
 	$(Q)$(FORMAT) --dry-run --Werror $(CXX_FILES)
 
+# With all that a build with TRACE has, as the tests are.
 tidy: $(GENERATED_HDR)
 	$(call say,TIDY  base menu)
 	$(Q)echo $(CORE_SRC) $(MENU_SRC) | xargs -n 4 -P 8 \
-	    sh -c '$(TIDY) --quiet --warnings-as-errors="*" "$$@" -- $(CORE_FLAGS) $(PRIVATE_INC)' tidy
+	    sh -c '$(TIDY) --quiet --warnings-as-errors="*" "$$@" -- $(filter-out -DOL_TRACE=%,$(CORE_FLAGS)) -DOL_TRACE=2 $(PRIVATE_INC)' tidy
 
 lint:
 	ruff check base/tools base/tests

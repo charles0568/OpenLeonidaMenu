@@ -5,14 +5,16 @@ thing that the menu changes in the game, while it happens. So a feature that doe
 computer, without a build made for that one question.
 
 ```sh
-make clean && make TRACE=1     # each write to the game's memory
-make clean && make TRACE=2     # each call of a native too
-make clean                     # before the next usual build
+make TRACE=1     # each write to the game's memory, in build/trace-1/
+make TRACE=2     # each call of a native too, in build/trace-2/
 ```
+
+Everything of such a build is in that folder, so it never mixes with a usual build. `make deploy TRACE=1` sends it to the
+console.
 
 A usual build has none of this in it: no code, and no room in the shared block. **Do not give a build with `TRACE`
 away:** it is slower, and it tells everybody on the network what the player does. So `make release` stops with an error
-when `TRACE` is set, and the Build ID of such a build ends with `-trace`, in About, in `loader.log` and in `GET /v1/info`.
+with `TRACE=1` or `2`, and the Build ID of such a build ends with `-trace`, in About, in `loader.log` and in `GET /v1/info`.
 
 ## Listening
 
@@ -31,10 +33,10 @@ data: {"kind":"write","frame":7200,"address":"0x1123f3d280","from":"0x1200a4c1",
 
 | Field | Meaning |
 |---|---|
-| `kind` | `write`: to the game's memory, with `memory::write`. `refused`: a write to an address that may not be written, so nothing was done. `native`: a call of one. `lost`: so many records were written faster than they could be sent |
+| `kind` | `write`: to the game's memory, with `memory::write`. `refused`: a write to an address that may not be written, so nothing was done. `native`: a call of one. `lost`: so many records, in `times`, came faster than they could be sent. `missed`: so many changes, in `times`, came while another thread wrote a record |
 | `frame` | The frame of the game since the menu was loaded, as in `/v1/info` |
 | `address` | Where it was written, or the routine of the native |
-| `from` | The place in the menu's code that did it. Take the address of the core from the line `map: core at` in `loader.log` away from it, and look the rest up in `build/core.sym` |
+| `from` | The place in the menu's code that did it. Take the address of the core from the line `map: core at` in `loader.log` away from it, and look the rest up in `core.sym` in the folder of the build |
 | `size` | The bytes that were written, or the number of arguments |
 | `times` | How often this place has done the same by now |
 | `before`, `after` | The bytes that were there and those that were written, at most the first 16. Of a native: its first two arguments, and its result |
@@ -57,12 +59,13 @@ listen, so a listener that connects late still gets each thing from its first ti
 
 - Code of a menu that changes the game through a pointer of its own, without `memory::write`.
 - What a native changes inside the game. The event has what went in and what came back.
-- More than one thread at the same moment: the second one is only counted.
+- More than one thread at the same moment: the second one is only counted, as `missed`.
 - The reads. There are far too many of them.
 
 ## How it works
 
 `trace.cpp` in the core writes records into the `TraceBox`, from `memory::writeBytes` and from `NativeCall::run`. The
 `TraceBox` is a block of its own at the end of the shared block, with room for 4096 records, and only a build with
-`TRACE` has it: all other blocks are where they are in a usual build. The loader passes them on in `MenuApi::passTrace`, up to 256 every 10 ms.
+`TRACE` has it: all other blocks are where they are in a usual build. The loader passes them on in `MenuApi::passTrace`,
+up to 256 every 10 ms.
 It can only tell, and takes no requests: like the rest of the API, it gives nobody access to the game's memory.

@@ -24,20 +24,27 @@ struct Seen {
 constexpr uint32_t seenCount = 1024;
 
 Seen seen[seenCount];
-uint32_t listeners; /* as many as the last time */
+Atomic<uint32_t> listeners; /* as many as the last time */
 Gate gate;
 
 /* Only while a program listens, so that nothing is kept for nobody. */
 SharedBlock *listenedTo() {
     const Host *const table = host();
     SharedBlock *const shared = table ? table->shared : nullptr;
-    return shared && shared->magic == SharedBlock::expectedMagic && shared->api.listeners != 0 ? shared : nullptr;
+    if (!shared || shared->magic != SharedBlock::expectedMagic) {
+        return nullptr;
+    }
+    if (shared->api.listeners == 0) {
+        listeners.store(0); /* so the next one is new, also when it comes right after the last one left */
+        return nullptr;
+    }
+    return shared;
 }
 
 uint64_t mixed(uint64_t number) {
-    number ^= number >> 33;
+    number ^= number >> 33U;
     number *= 0xff51afd7ed558ccd;
-    return number ^ (number >> 33);
+    return number ^ (number >> 33U);
 }
 
 uint64_t hashOf(const void *data, size_t size) {
@@ -60,13 +67,11 @@ uint64_t hashOf(const void *data, size_t size) {
 uint32_t timesToTell(const SharedBlock &shared, uint64_t place, uint64_t what) {
     constexpr uint32_t quiet = 300; /* frames, about ten seconds */
     const uint32_t frame = shared.api.gameFrames;
-    if (const uint32_t now = shared.api.listeners; now != listeners) {
-        if (now > listeners) {
-            for (Seen &each : seen) {
-                each = {};
-            }
+    const uint32_t now = shared.api.listeners;
+    if (now > listeners.exchange(now)) {
+        for (Seen &each : seen) {
+            each = {};
         }
-        listeners = now;
     }
     Seen &last = seen[mixed(place) % seenCount];
     if (last.place != place || last.what != what || frame - last.frame > quiet) {
@@ -77,10 +82,12 @@ uint32_t timesToTell(const SharedBlock &shared, uint64_t place, uint64_t what) {
     return (last.times & (last.times - 1)) == 0 ? last.times : 0;
 }
 
-/* An entity comes as two numbers. The first one is the same for all of them, and no pointer or small number. */
-bool isHandle(const NativeSlot &first) {
+/* An entity comes as two numbers. The first one is the same for all of them, and no pointer or small number. A
+ * position comes as two as well, but its last quarter is empty. */
+bool isHandle(const NativeSlot &first, const NativeSlot &second) {
     constexpr uint32_t aboveAddresses = 48;
-    return (first.u >> aboveAddresses) != 0;
+    constexpr uint32_t lastQuarter = 32;
+    return (first.u >> aboveAddresses) != 0 && (second.u >> lastQuarter) != 0;
 }
 
 void copyFirst(uint8_t (&out)[Record::mostBytes], const void *data, size_t size) {
@@ -114,11 +121,13 @@ void write(uintptr_t address, const void *data, size_t size, bool isRefused, con
     if (times == 0) {
         return;
     }
-    Record record = {.kind = isRefused ? TraceBox::Kind::Refused : TraceBox::Kind::Write,
-                     .address = address,
-                     .from = place,
-                     .size = static_cast<uint32_t>(size),
-                     .times = times};
+    Record record = {
+        .kind = isRefused ? TraceBox::Kind::Refused : TraceBox::Kind::Write,
+        .address = address,
+        .from = place,
+        .size = static_cast<uint32_t>(size),
+        .times = times,
+    };
     if (!isRefused) {
         copyFirst(record.before, reinterpret_cast<const void *>(address), size);
     }
@@ -140,16 +149,18 @@ void native(uintptr_t handler, const NativeSlot *arguments, int32_t count, const
      * and each record shows the call of that moment. Only whom it is about counts: the same place asks about the
      * player in every frame, and about somebody else once in a while, which is what one looks for. */
     const auto place = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
-    const uint64_t who = count >= 2 && isHandle(arguments[0]) ? arguments[1].u + 1 : 0;
+    const uint64_t who = count >= 2 && isHandle(arguments[0], arguments[1]) ? arguments[1].u + 1 : 0;
     const uint32_t times = timesToTell(*shared, place ^ mixed(handler) ^ mixed(who), 0);
     if (times == 0) {
         return;
     }
-    Record record = {.kind = TraceBox::Kind::Native,
-                     .address = handler,
-                     .from = place,
-                     .size = static_cast<uint32_t>(count < 0 ? -count : count),
-                     .times = times};
+    Record record = {
+        .kind = TraceBox::Kind::Native,
+        .address = handler,
+        .from = place,
+        .size = static_cast<uint32_t>(count < 0 ? -count : count),
+        .times = times,
+    };
     constexpr size_t shown = 2;
     copyFirst(record.before, arguments, (record.size < shown ? record.size : shown) * sizeof(NativeSlot));
     copyFirst(record.after, result, shown * sizeof(NativeSlot));
