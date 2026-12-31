@@ -27,10 +27,21 @@ constexpr uintptr_t objectTableStride = 0xc;
 /* The game keeps marks in the highest bits of its pointers. */
 constexpr uint64_t pointerBits = 0xffffffffffffff;
 
+uintptr_t threadVariable(const ValueId &fromTheEnd) {
+    const uintptr_t end = threadEnd();
+    return end != 0 ? end - fromTheEnd.get() : 0;
+}
+
+/* What knows where the objects of the scripts are, or 0 on a thread that runs no scripts. */
+uintptr_t allObjects() {
+    const uintptr_t objects = threadVariable(values::scriptObjectsVariable);
+    return objects != 0 ? *reinterpret_cast<const uintptr_t *>(objects) : 0;
+}
+
 uintptr_t objectOf(uint32_t number) {
     constexpr uint32_t tableBits = 0xf;
     constexpr uint32_t placeBits = 0xffff;
-    const uintptr_t all = memory::readPointer(addresses::scriptObjects.get());
+    const uintptr_t all = allObjects();
     const uintptr_t table = all + objectTables + ((number & tableBits) * objectTableSize);
     const uintptr_t first = all != 0 ? memory::readPointer(table) : 0;
     if (first == 0 || memory::read<uint32_t>(table + objectTableStride) != sizeof(uintptr_t)) {
@@ -109,11 +120,6 @@ struct Visit {
 
 static_assert(offsetof(Visit, stateBefore) == 0x20, "a visit must match the game");
 static_assert(offsetof(Visit, isOn) == 0x60, "a visit must match the game");
-
-uintptr_t threadVariable(const ValueId &fromTheEnd) {
-    const uintptr_t end = threadEnd();
-    return end != 0 ? end - fromTheEnd.get() : 0;
-}
 
 /* The other script goes on in the context of the one that runs. The one that the menu makes for natives has no room
  * for that. */
@@ -223,12 +229,7 @@ bool ScriptObject::has(const Method &method) const {
 }
 
 bool ScriptObject::isReady() const {
-    if (address_ == 0 || !isInsideAScript()) {
-        return false;
-    }
-    const uintptr_t objects = threadVariable(values::scriptObjectsVariable);
-    if (objects == 0 ||
-        *reinterpret_cast<const uintptr_t *>(objects) != memory::read<uintptr_t>(addresses::scriptObjects.get())) {
+    if (address_ == 0 || !isInsideAScript() || allObjects() == 0) {
         return false;
     }
     const uintptr_t script = addresses::scriptFind.function<uintptr_t(uint32_t)>()(script_);

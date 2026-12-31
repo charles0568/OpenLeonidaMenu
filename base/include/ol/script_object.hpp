@@ -68,8 +68,8 @@ class ScriptObject {
 
 inline constexpr auto scriptObjectNeeds =
     listOf<addresses::scriptFind, addresses::scriptEnter, addresses::scriptInvoke, addresses::scriptContextPool,
-           addresses::scriptPooledContextClass, addresses::scriptServices, addresses::scriptObjects,
-           addresses::scriptThreadClass, addresses::inventoryLock, addresses::lockEnter, addresses::lockLeave,
-           values::scriptVariable, values::scriptObjectsVariable>;
+           addresses::scriptPooledContextClass, addresses::scriptServices, addresses::scriptThreadClass,
+           addresses::inventoryLock, addresses::lockEnter, addresses::lockLeave, values::scriptVariable,
+           values::scriptObjectsVariable>;
 
 } // namespace ol

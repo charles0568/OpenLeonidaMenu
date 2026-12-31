@@ -111,6 +111,12 @@ TEST(callsAMethodOfTheScriptThatHadItsTurn) {
     CHECK(Objects::isPutBack());
 }
 
+TEST(findsNothingOnAThreadThatRunsNoScripts) {
+    start();
+    Objects::detachThread();
+    CHECK(!ScriptObject::service(name, shop));
+}
+
 TEST(needsAScriptOfTheGameToCallFrom) {
     start();
     Objects::runNone();

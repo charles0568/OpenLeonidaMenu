@@ -145,7 +145,6 @@
     "script_context_pool": { "address": "0x11cd7f0", "note": "takes a context back after script_enter" },
     "script_pooled_context_class": { "address": "0xa70cf90", "note": "the vtable of those it takes back" },
     "script_services":    { "address": "0xc6b6e84", "note": "how many objects the scripts offer to each other, then a pointer to their names" },
-    "script_objects":     { "address": "0xe863310", "note": "pointer to what knows where the objects of the scripts are" },
     "image_slot":         { "address": "0xa73b690", "note": "ImageCreator vtable, LoadProtocolImage" },
     "image_routine":      "0x905b5f0",
     "sound_slot":         { "address": "0xa6f1688", "note": "vtable of a playing sound, the next 256 samples" },
@@ -298,7 +297,7 @@
     "entity_id":         "0x9c",
     "look_parts":        { "value": "0x304", "note": "how many, then where the list is" },
     "script_variable":   { "value": "0x180", "note": "from the end of a thread's variables back to its script" },
-    "script_objects_variable": { "value": "0x198", "note": "the same to a copy of script_objects, on threads that may run scripts" },
+    "script_objects_variable": { "value": "0x198", "note": "the same to a pointer to what knows where the objects of the scripts are, on threads that run scripts" },
 
     "cash_reward":       { "value": 1, "note": "dollars in each item of cash that is given" },
     "bank_reward":       { "value": 2, "note": "the same for the bank" }

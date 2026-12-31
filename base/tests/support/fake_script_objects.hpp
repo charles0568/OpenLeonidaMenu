@@ -71,7 +71,7 @@ class ScriptObjects {
         context_.uses = 1;
         run(running);
         variables_[0] = reinterpret_cast<uintptr_t>(&context_);
-        variables_[1] = tablesPointer_;
+        variables_[1] = reinterpret_cast<uintptr_t>(tables_);
         update();
         test::put(addresses::objectNumber, runningNumber);
         test::put(addresses::scriptFind, find);
@@ -80,7 +80,6 @@ class ScriptObjects {
         test::put(addresses::scriptContextPool, +[](uintptr_t /*context*/) { released++; });
         test::put(addresses::scriptPooledContextClass, functions_);
         test::put(addresses::scriptServices, &header_);
-        test::put(addresses::scriptObjects, &tablesPointer_);
         test::put(addresses::scriptThreadClass, &threadClass_);
         test::put(addresses::inventoryLock, &locks);
         test::put(addresses::lockEnter, +[](uintptr_t lock) { ++*reinterpret_cast<int32_t *>(lock); });
@@ -252,7 +251,6 @@ class ScriptObjects {
     alignas(8) static inline uint8_t program_[0x150];
     alignas(8) static inline uint8_t code_[0x1000];
     alignas(8) static inline uint8_t tables_[0x1800];
-    static inline uintptr_t tablesPointer_ = reinterpret_cast<uintptr_t>(tables_);
     alignas(8) static inline uint8_t header_[0x10];
     static inline uint8_t threadClass_;
 };
