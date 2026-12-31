@@ -399,9 +399,14 @@ void Image::poll() {
 }
 
 /* An empty Loader must not be resized: the width is stored as a scale of the content, so sizing a zero-width one
- * corrupts the transform of the whole menu. */
+ * corrupts the transform of the whole menu. A box without a size would leave a scale of 0, with which the next image
+ * never gets a size. */
 void Image::place(const Box &box) const {
     if (!loaded_) {
+        return;
+    }
+    if (box.width <= 0.0F || box.height <= 0.0F) {
+        hide();
         return;
     }
     loader_.set("x", box.x);

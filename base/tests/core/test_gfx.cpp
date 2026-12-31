@@ -230,6 +230,24 @@ TEST(showsTheMenuOnlyWithItsImages) {
     CHECK_EQUAL(fakeGfx.loads, loads);
 }
 
+TEST(anImageIsNeverScaledToNothing) {
+    test::startWithoutHud();
+    FakeMovie hud = makeHud();
+    hud.render(settle);
+    gfx::Object root;
+    gfx::Image image;
+    CHECK(root.create("flash.display.Sprite") && image.create(root));
+    image.show("img://0/1");
+    image.poll();
+    image.poll();
+    CHECK(image.isLoaded());
+    image.place({.width = 800.0F, .height = 200.0F});
+    const int32_t resizes = fakeGfx.loaderResizes;
+    image.place({.width = 800.0F, .height = 0.0F});
+    CHECK_EQUAL(fakeGfx.loaderResizes, resizes);
+    CHECK_EQUAL(image.object().number("height"), 200.0);
+}
+
 TEST(reloadsAnIconOnlyWhenItChanges) {
     static constexpr Item first[] = {Info("A", nullptr).icon(0x030615b8)};
     static constexpr Item second[] = {Info("B", nullptr).icon(0xd337c4a6)};
