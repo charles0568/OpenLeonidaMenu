@@ -194,11 +194,11 @@ A browser connects again by itself. Other programs have to do that themselves.
 
 ### A row that asks
 
-Some rows ask before they do something, such as one that clears a slot. Then a press does nothing yet, and the TV does not
+Some rows ask before they do something, such as one that deletes what is saved. Then a press does nothing yet, and the TV does not
 show the question either. The answer is the question, for the program to show to its user:
 
 ```json
-{"ok": false, "error": "asks", "message": "Clear what is saved here? Beach house is gone for good."}
+{"ok": false, "error": "asks", "message": "Delete what is saved here? Beach house is gone for good."}
 ```
 
 - **Yes:** send the same press again with `"yes": true`, such as `{"path": "places", "row": "slot_1", "yes": true}`.
