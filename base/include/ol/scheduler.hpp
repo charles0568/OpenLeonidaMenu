@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ol/kept_function.hpp"
 #include "ol/types.hpp"
 
 /*
@@ -15,12 +16,6 @@
  */
 
 namespace ol {
-
-namespace detail {
-
-class TaskWork;
-
-} // namespace detail
 
 /* How long to wait. Give one of the two. With both, the longer one counts. */
 struct Wait {
@@ -70,42 +65,15 @@ class Scheduler {
     template <typename Work> static Task every(const Wait &wait, Work work);
 
   private:
-    static Task start(const Wait &wait, bool repeats, const detail::TaskWork &work);
+    static Task start(const Wait &wait, bool repeats, const detail::KeptFunction &work);
 };
-
-/* --- How a task remembers what to run -------------------------------------------------------- */
-
-namespace detail {
-
-/* There is no memory to ask for, so a lambda is copied into the task. */
-class TaskWork {
-  public:
-    static constexpr size_t mostBytes = 32;
-
-    constexpr TaskWork() = default;
-
-    template <typename Work>
-    explicit TaskWork(const Work &work) : run_([](const void *kept) { (*static_cast<const Work *>(kept))(); }) {
-        static_assert(sizeof(Work) <= mostBytes, "a task can remember 32 bytes, such as two entities or two positions");
-        static_assert(__is_trivially_copyable(Work), "a task can only remember plain values, such as an entity");
-        __builtin_memcpy(kept_, static_cast<const void *>(&work), sizeof work);
-    }
-
-    void operator()() const { run_(kept_); }
-
-  private:
-    alignas(16) uint8_t kept_[mostBytes] = {};
-    void (*run_)(const void *kept) = nullptr;
-};
-
-} // namespace detail
 
 template <typename Work> Task Scheduler::later(const Wait &wait, Work work) {
-    return start(wait, false, detail::TaskWork(work));
+    return start(wait, false, detail::KeptFunction(work));
 }
 
 template <typename Work> Task Scheduler::every(const Wait &wait, Work work) {
-    return start(wait, true, detail::TaskWork(work));
+    return start(wait, true, detail::KeptFunction(work));
 }
 
 } // namespace ol

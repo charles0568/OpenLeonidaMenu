@@ -49,34 +49,24 @@ const Setting settings[] = {
     {"carry_every_gun", carryAllGuns, false},
 };
 
-constexpr Item items[] = {
-    Submenu("Give weapon", givePage).icon(icons::gun),
-    Submenu("Special weapons", variantsPage)
-        .icon(icons::gun)
-        .about("Weapons with a look of their own, such as those of the characters"),
-    Submenu("Weapon Editor (held gun)", editorPage)
-        .icon(icons::gunSwap)
-        .about("Attachments, colours and finishes for the gun in your hand"),
-    Submenu("Inventory", inventoryPage),
-    Submenu("Aimbot", aimbotPage),
-    Submenu("Bullets", bulletsPage),
-    Submenu("Fun guns", funGunsPage),
-    Submenu("Gun modes and aim", gunModesPage),
-    Section("Ammo"),
+constexpr Item ammoItems[] = {
     Toggle("Infinite ammo", infiniteAmmo)
         .needs(needs<menu::natives::pedInfiniteAmmo>)
         .about("Your ammo never gets less, but you still have to reload"),
-    Toggle("No reload", noReload).needs(needs<menu::natives::pedInfiniteClip>).about("The clip never gets empty"),
+    Toggle("No reload", noReload).needs(needs<menu::natives::pedInfiniteClip>).about("The magazine never gets empty"),
     Action("Max ammo", fillHeldGun)
         .needs(needs<ammoNeeds>)
-        .about("Fills the ammo and the clip of the weapon in your hand"),
-    Action("Refill clip", refillClip)
+        .about("Fills the ammo and the magazine of the weapon in your hand"),
+    Action("Refill the magazine", refillClip)
+        .foundBy("clip ammo")
         .needs(needs<ammoNeeds>)
         .about("Loads the gun in your hand without using your ammo"),
-    Section("Crosshair"),
+};
+
+constexpr Item crosshairItems[] = {
     Choice("Crosshair style", crosshair, crosshairNames)
         .needs(needs<crosshairNeeds>)
-        .about("For the weapon in your hand; Game gives back its own"),
+        .about("For the weapon in your hand; Game's own gives back the normal one"),
 };
 
 } // namespace
@@ -92,4 +82,5 @@ Vec3 muzzle() {
 
 const Feature weaponFeature = {.settings = settings, .frame = frame};
 
-const Page weaponPage = {.title = "Weapon Menu", .items = items};
+const Rows ammoRows = ammoItems;
+const Rows crosshairRows = crosshairItems;

@@ -47,6 +47,7 @@ class Handover {
     std::chrono::milliseconds patience_;
     Step step_ = Step::Idle;
     Clock::time_point deadline_;
+    Clock::time_point quietUntil_; /* for the log, as the other loader asks again and again */
 };
 
 } // namespace ol::loader

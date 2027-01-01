@@ -19,6 +19,10 @@ bool hasRowsOfOthers(const Page &page);
  * opened again first. Any other row is on its own page already. */
 PageRow openOriginOf(const Page &page, const Item &item);
 
+/* Whether a row of a page with rows of others has a place of its own in the menu, which the player can go to. It may be
+ * gone by now. */
+bool hasOrigin(const Page &page, const Item &item);
+
 /* Where the own row is, or empty when nothing leads there. For a page with rows of others. */
 RowPath originPathOf(const Page &page, const Item &item);
 

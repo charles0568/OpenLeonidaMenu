@@ -28,7 +28,7 @@ void appeared(const Person &person) {
     if (person) {
         peds.add(person);
     } else {
-        showHelp("They did not load. Try again.");
+        showProblem("They did not load. Try again.");
     }
 }
 
@@ -64,7 +64,10 @@ void reset() {
 
 constexpr IntRange rainRange = {.min = 4, .max = mostRain, .step = 2, .initial = 16};
 
+LastUsed lastPeds;
+
 constexpr Setting settings[] = {
+    {"last_peds", lastPeds.numbers()},
     {"animal_rain_max", rainAmount, rainRange},
 };
 
@@ -72,18 +75,29 @@ void openGroups(const Page & /*page*/) {
     static Catalog everybody;
     everybody = {
         .groups = peopleGroups,
-        .choose = [](const CatalogEntry &entry) { spawnPed(entry.id); },
+        .choose =
+            [](const CatalogEntry &entry) {
+                lastPeds.add(entry);
+                spawnPed(entry.id);
+            },
         .needs = needs<personNeeds>,
+        .areNames = true,
+        .lastUsed = &lastPeds,
         .gameNameOf = guideNameOf,
     };
     everybody.open(pedsPage);
 }
 
 constexpr Item animalItems[] = {
-    Choice("Animal", animal, animalNames).about("The kind of animals for the rows below"),
-    Action("Spawn animal", [] { spawnPed(randomAnimal()); }).needs(needs<personNeeds>),
-    Toggle("Raining animals", isRaining).needs(needs<personNeeds>).about("They fall from the sky around you"),
-    Number("Rain max count", rainAmount, rainRange).about("When there are more, the oldest ones go away"),
+    Choice("Animal", animal, animalNames).about("The kind of animal for the rows below"),
+    Action("Get a random one", [] { spawnPed(randomAnimal()); })
+        .foundBy("spawn")
+        .needs(needs<personNeeds>)
+        .about("Any animal of this kind, in front of you"),
+    Toggle("Rain animals", isRaining).needs(needs<personNeeds>).about("They fall from the sky around you"),
+    Number("Most animals", rainAmount, rainRange)
+        .partOf(isRaining)
+        .about("When there are more, the oldest ones go away"),
 };
 
 } // namespace
@@ -98,7 +112,7 @@ void spawnPed(uint64_t model) {
         .forward = forward * -1.0F,
     };
     if (!requestPerson(request, appeared)) {
-        showHelp("Wait for the last one to appear.");
+        showProblem("Wait for the last one to appear.");
     }
 }
 
@@ -118,6 +132,6 @@ bool deleteAllPeds() {
 
 const Feature pedsFeature = {.settings = settings, .init = reset, .frame = frame};
 
-Page pedsPage = {.title = "Peds & animals", .opened = openGroups, .keepsRows = true};
+Page pedsPage = {.title = "Choose who", .opened = openGroups, .keepsRows = true};
 
-const Page animalsPage = {.title = "Animals", .items = animalItems};
+const Rows animalRows = animalItems;

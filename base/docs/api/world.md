@@ -2,7 +2,7 @@
 
 `world.hpp`
 
-The time, the weather, and what is around the player.
+The time, the weather, slow motion, and what is around the player.
 
 ```cpp
 void makeScene() {
@@ -39,6 +39,26 @@ void stopClock() {
 
 const Feature stillFeature = {.init = [] { Scheduler::every({.seconds = 1.0F}, stopClock); }};
 ```
+
+## Slow motion
+
+`World::slowDown(scale)` slows the whole game down for one frame, so repeat it for as long as it should last:
+
+```cpp
+void slowWhileAiming() {
+    if (padInput().isHeld(buttons::l2)) {
+        World::slowDown(0.5F);
+    }
+}
+
+const Feature slowAimFeature = {.frame = slowWhileAiming};
+```
+
+When it is asked for more than once in a frame, the slowest counts. After that, the game has the speed again that it
+wants itself. A menu item that needs it lists `World::slowMotionNeeds`. The menu does not become slower, and neither does
+what counts in real time, such as the [scheduler](scheduler.md) with `.seconds`.
+
+`World::slowest` is nearly a pause. In a real one the scripts of the game stand still, and with them everything here.
 
 ## What is nearby
 

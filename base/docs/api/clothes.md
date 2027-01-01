@@ -29,14 +29,53 @@ constexpr Item items[] = {
 | `pieceIn(slot)`, `pieces(room)` | what they wear |
 | `putOn(piece)`, `takeOff(slot)`, `change(putOn, takeOff)` | |
 | `madeFor()` | whether they wear clothes for men or for women |
+| `isDressed()` | whether they wear enough to go out |
+| `isCoveredBy(piece)` | whether a piece would cover them, alone or over what they wear |
 | `Clothes::isChanging()` | a change takes some frames, and there is one at a time |
+
+When the game refuses a piece, what they wore in its place stays on. Whoever is dressed stays dressed: when a change would
+leave them without, they get something simple from the shops too, and when there is nothing for them it does not happen.
+
+Some pieces do not go together, and the game takes one of them off without a word. A motocross protector goes with nothing
+but other motocross clothes, for example. So the new piece stays, what does not go with it is worn in another way or makes
+room, and what is missing then comes from the shops: here a motocross shirt, trousers and boots. A necklace or another
+accessory that does not go with the clothes is refused instead. With `keepDressed` off, all of this is up to the game.
 
 `clothesFor` and `tattoosFor` list what there is. They go through all items of the game, so call them when a page opens
 or the user presses something, and not in every frame. `nameOf(piece)` and `colourOf(piece)` tell pieces apart.
 `piece.id` can be saved in the settings, and `pieceOf(id)` gives the piece again.
 
+Many pieces can be worn in several ways, such as with the hood up. `piece.style` says how. With 0, which is what
+`clothesFor` gives, the piece is worn in a way that it has: the usual one if it can, and with the hood down. A shirt or
+a jacket with nothing under it is worn closed. Some have no such way: `isCoveredBy(piece)` is false when that would leave
+somebody bare. A way that you pick yourself is always kept.
+
+`mainColourOf(piece)` is the colour that the game sorts a garment by, the same in every language. About one garment in ten
+has none. `likelyColourOf(piece)` then takes the colour of the garments with the same `colourOf` text, but it goes through all
+items. `hides(piece, HeadPart::Face)` tells whether a mask or a scarf hides the face, and the same for the hair and
+the eyes.
+
+The game takes the trousers off somebody who puts on some boots. `goesWith(shoes, slot)` is false when shoes do that to
+what is in this slot: motocross boots to every bottom, and knee-high ones to all but shorts and skirts.
+
 `pictureOf(piece)` is the picture that the game's shops show, for a page with [pictures](pages.md#pictures). Hair,
 piercings, grillz and some tattoos have one. For the others its `name` is 0.
+
+## Body armour
+
+Each of the two characters has a wardrobe in the inventory of the game. There the player can take off only armour from
+that wardrobe, and only while the game knows that it is worn. `OwnArmour` finds it:
+
+```cpp
+void wearOwnArmour() {
+    const ClothesPiece armour = OwnArmour(Player::current()).piece();
+    if (armour && Player::current().clothes().putOn(armour)) {
+        Scheduler::later({.seconds = 1.0F}, [armour] { OwnArmour(Player::current()).markWorn(armour); });
+    }
+}
+```
+
+`give(piece)` puts another one into the wardrobe, where it stays when the game is saved.
 
 ## Whole outfits
 

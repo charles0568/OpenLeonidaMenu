@@ -6,6 +6,8 @@ using namespace ol;
 
 namespace {
 
+/* The names here are the same in every language. */
+
 struct Human {
     CatalogEntry entry;
     Sex sex = Sex::Unknown;
@@ -2775,6 +2777,60 @@ Sex sexOf(uint64_t model) {
         }
     }
     return Sex::Unknown;
+}
+
+Sex sexOf(const Person &person) {
+    constexpr uint32_t male = 0xd62bb082;
+    constexpr uint32_t female = 0x5dd85727;
+    const uintptr_t object = person.object();
+    const uintptr_t archetype = object ? memory::readPointer(object + values::entityArchetype.get()) : 0;
+    switch (archetype ? memory::read<uint32_t>(archetype + menu::values::archetypeBody.get()) : 0) {
+    case male:
+        return Sex::Male;
+    case female:
+        return Sex::Female;
+    default:
+        return sexOf(person.model());
+    }
+}
+
+bool haveSameBody(uint64_t model, uint64_t other) {
+    const auto bodyOf = [](uint64_t of) {
+        const uintptr_t info = modelInfo(of);
+        return info ? memory::read<uint32_t>(info + menu::values::archetypeDrawable.get()) : 0;
+    };
+    const uint32_t body = bodyOf(model);
+    return body != 0 && body == bodyOf(other);
+}
+
+bool isYoung(uint64_t model) {
+    constexpr uint64_t young[] = {
+        hashOf("cs_tomas_kid"),       hashOf("cs_tomas_cousin_00"), hashOf("cs_tomas_cousin_01"),
+        hashOf("cs_tomas_cousin_02"), hashOf("cs_phil_jr"),         hashOf("ie_vnldr_f_00"),
+    };
+    // NOLINTNEXTLINE(readability-use-anyofallof): there is no standard library here
+    for (const uint64_t other : young) {
+        if (model == other) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool mayChangeClothesOf(uint64_t model) {
+    const char *const name = nameIn({peopleGroups.begin(), peopleGroup::firstAnimals}, model);
+    return name && !isYoung(model) && !hasWord(name, "Nudist");
+}
+
+bool isFromStory(uint64_t model) {
+    const List<const CatalogGroup> characters = {peopleGroups.begin(), peopleGroup::police};
+    const List<const CatalogGroup> missions = {peopleGroups.begin() + peopleGroup::firstMissions,
+                                               peopleGroup::missions};
+    return nameIn(characters, model) || nameIn(missions, model);
+}
+
+bool isOfficer(uint64_t model) {
+    return nameIn({peopleGroups.begin() + peopleGroup::police, 1}, model) != nullptr;
 }
 
 bool isAnimalModel(uint64_t model) {

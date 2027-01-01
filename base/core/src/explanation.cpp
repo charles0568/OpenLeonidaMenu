@@ -1,30 +1,12 @@
 #include "core/explanation.hpp"
 
 #include "core/html.hpp"
-#include "ol/text.hpp"
 
 namespace ol {
 
 namespace {
 
-/* Chinese has no spaces between its words, so a line can end after each letter, but not before a mark such as a comma.
- */
-bool canEndBefore(const char *text) {
-    constexpr uint8_t firstByte = 0xE3; /* in UTF-8, the first one of these letters */
-    constexpr char marks[] = "，。、；：）」？！／";
-    if (static_cast<uint8_t>(*text) < firstByte) {
-        return false;
-    }
-    for (int32_t i = 0; marks[i] != '\0'; i += 3) {
-        if (sameBytes(text, &marks[i], 3)) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /* In stage units at a scale of 100%. */
-constexpr float textSize = 28.0F;
 constexpr float paddingSide = 20.0F;
 constexpr float paddingTop = 6.0F;
 
@@ -32,15 +14,20 @@ constexpr float paddingTop = 6.0F;
 constexpr float lineHeight = 1.3F;
 constexpr float fieldHeight = 1.45F; /* what the engine needs for a line of text */
 
+/* In UTF-8, every byte of a letter but the first one has these two bits. */
+constexpr bool startsLetter(char byte) {
+    return (static_cast<uint8_t>(byte) & 0xC0U) != 0x80U;
+}
+
 constexpr float stripHeight(float size, int32_t lines, float scale) {
     return (static_cast<float>(lines) * size * lineHeight) + (2.0F * scale * paddingTop);
 }
 
 } // namespace
 
-bool ExplanationText::create(const gfx::Object &menu, const gfx::TextShadow &shadow) {
+bool ExplanationText::create(const gfx::Object &menu) {
     for (gfx::Text &line : lines_) {
-        if (!line.create(menu, shadow)) {
+        if (!line.create(menu)) {
             return false;
         }
     }
@@ -69,7 +56,8 @@ bool ExplanationText::fits(const char *text) const {
     return lines_[0].textWidth() <= fit_.room;
 }
 
-/* Fills the first line with as many words as it has room for. Returns whether the others fit on the second one. */
+/* Fills the first line with as many words, or Chinese letters and the like, as it has room for. Returns whether the
+ * others fit on the second one. */
 bool ExplanationText::divideAt(float size) {
     size_ = static_cast<int32_t>(size);
     second_ = nullptr;
@@ -78,13 +66,12 @@ bool ExplanationText::divideAt(float size) {
         return true;
     }
     for (size_t end = textLength(text_); end > 0; end--) {
-        const bool isSpace = text_[end] == ' ';
-        if (!isSpace && !canEndBefore(&text_[end])) {
+        if (text_[end] == '\0' || !startsLetter(text_[end]) || !canBreakAt(text_, end)) {
             continue;
         }
         first_[end] = '\0';
         if (fits(first_)) {
-            second_ = &text_[isSpace ? end + 1 : end];
+            second_ = &text_[end + (text_[end] == ' ' ? 1 : 0)];
             return fits(second_);
         }
     }
@@ -102,34 +89,62 @@ void ExplanationText::divide(const char *text) {
     }
 }
 
-Box ExplanationText::show(const char *text, const Panel &panel, const Theme &theme) {
-    const float padding = panel.scale * paddingSide;
+float ExplanationText::measure(const char *text, const Panel &panel, const TextStyle &style) {
     const Fit fit = {
-        .room = panel.frame.width - (2.0F * padding),
-        .size = panel.scale * textSize,
-        .font = static_cast<TextFont>(theme.rowFont),
+        .room = panel.frame.width - (2.0F * panel.scale * paddingSide),
+        .size = panel.scale * static_cast<float>(style.size),
+        .font = style.font,
     };
-    if (text[0] != '\0' && (fit != fit_ || !sameText(text, text_))) {
+    if (text[0] == '\0') {
+        return 0.0F;
+    }
+    if (fit != fit_ || !sameText(text, text_)) {
         fit_ = fit;
         divide(text);
     }
-    const float highest = stripHeight(fit.size, mostLines, panel.scale);
-    const float height = stripHeight(static_cast<float>(size_), second_ ? 2 : 1, panel.scale);
-    const Box strip = text[0] != '\0' ? panel.strip(theme, height, highest) : Box{};
+    return stripHeight(static_cast<float>(size_), second_ ? 2 : 1, panel.scale);
+}
+
+void ExplanationText::place(const Box &strip, const Panel &panel, uint32_t color) const {
     const char *const texts[mostLines] = {first_, second_};
     for (int32_t i = 0; i < mostLines; i++) {
         if (strip.height > 0.0F && texts[i]) {
             const float down = (static_cast<float>(i) * lineHeight) - ((fieldHeight - lineHeight) * 0.5F);
             const Box line = {
-                .x = strip.x + padding,
+                .x = strip.x + (panel.scale * paddingSide),
                 .y = strip.y + (panel.scale * paddingTop) + (static_cast<float>(size_) * down),
-                .width = fit.room,
+                .width = fit_.room,
             };
-            placeLine(i, texts[i], line, colorOf(theme, ColoredPart::RowText));
+            placeLine(i, texts[i], line, color);
         } else {
             lines_[i].setVisible(false);
         }
     }
+}
+
+Box ExplanationText::show(const char *text, const Panel &panel, const Theme &theme, const TextBarLook &look) {
+    const float height = measure(text, panel, look.style);
+    const float highest = stripHeight(panel.scale * static_cast<float>(look.style.size), mostLines, panel.scale);
+    const Box strip = height > 0.0F ? panel.strip(theme, height, highest) : Box{};
+    place(strip, panel, look.text);
+    return strip;
+}
+
+Box ExplanationText::showMessage(const char *text, const Panel &panel, const Theme &theme, const TextBarLook &look) {
+    const float height = measure(text, panel, look.style);
+    Box strip = panel.strip(theme, height, height);
+    if (strip.height == 0.0F) {
+        strip.height = height;
+        strip.y = panel.frame.bottom() - height;
+    }
+    place(strip, panel, look.text);
+    return strip;
+}
+
+Box ExplanationText::showAlone(const char *text, const Panel &panel, const TextBarLook &look) {
+    Box strip = panel.frame;
+    strip.height = measure(text, panel, look.style);
+    place(strip, panel, look.text);
     return strip;
 }
 

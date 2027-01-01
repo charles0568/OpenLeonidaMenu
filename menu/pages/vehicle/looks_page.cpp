@@ -2,6 +2,7 @@
 
 #include "common/game_lists.hpp"
 #include "vehicle/looks.hpp"
+#include "vehicle/vehicle_card.hpp"
 
 using namespace ol;
 
@@ -31,7 +32,7 @@ int32_t shownVehicles(const CatalogGroup &group) {
 }
 
 void spawn(const Item &item) {
-    spawnVehicle(shownModel, item.context<VehicleLook>().variant);
+    getVehicle(shownModel, item.context<VehicleLook>().variant);
 }
 
 void openVehicle(const Page &page) {
@@ -39,7 +40,7 @@ void openVehicle(const Page &page) {
     const List<const VehicleLook> looks = shownLooks(entry);
     shownModel = vehicleOf(entry);
     for (int32_t i = 0; i < looks.size(); i++) {
-        lookItems[i] = Action(looks[i].name, spawn).with(&looks[i]).needs(needs<vehicleNeeds>);
+        lookItems[i] = Action(Name{looks[i].name}, spawn).with(&looks[i]).needs(needs<vehicleNeeds>);
     }
 }
 
@@ -48,12 +49,16 @@ void openGroup(const Page &page) {
     for (int32_t i = 0; i < shownVehicles(*shownGroup); i++) {
         const CatalogEntry &entry = shownGroup->entries[i];
         vehiclePages[i] = {
-            .title = entry.name,
+            .title = Name{entry.name},
             .items = {lookItems, shownLooks(entry).size()},
             .opened = openVehicle,
         };
-        vehicleItems[i] = Submenu(entry.name, vehiclePages[i]).with(&entry);
+        vehicleItems[i] = Submenu(Name{entry.name}, vehiclePages[i]).with(&entry).foundBy(entry.foundBy);
     }
+}
+
+void writeFacts(PictureFacts &out, const Item &item) {
+    VehicleCard{.model = vehicleOf(item.context<CatalogEntry>())}.write(out);
 }
 
 void openGroups(const Page & /*page*/) {
@@ -65,6 +70,8 @@ void openGroups(const Page & /*page*/) {
             .items = {vehicleItems, shownVehicles(group)},
             .opened = openGroup,
             .picture = [](const Item &item) { return item.context<CatalogEntry>().picture; },
+            .facts = writeFacts,
+            .keepsRows = true, /* so that a search from the page with the groups finds the vehicles */
         };
         groupItems[i] = Submenu(group.name, groupPages[i]).icon(group.icon);
     }
@@ -72,4 +79,4 @@ void openGroups(const Page & /*page*/) {
 
 } // namespace
 
-const Page looksPage = {.title = "Game Ready Vehicles", .items = groupItems, .opened = openGroups};
+const Page looksPage = {.title = "Ready-made versions", .items = groupItems, .opened = openGroups};

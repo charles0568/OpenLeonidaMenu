@@ -12,13 +12,20 @@
  *     if (script) {
  *         menu::natives::cameraCreate.call(...);
  *     }
+ *
+ * What belongs to a script goes when that script ends. For something that should stay, take the main one, also while
+ * another is running:
+ *
+ *     const ScriptScope script(ScriptScope::Which::Main);
  */
 
 namespace ol {
 
 class ScriptScope {
   public:
-    ScriptScope();
+    enum class Which : uint8_t { Running, Main };
+
+    explicit ScriptScope(Which which = Which::Running);
     ~ScriptScope();
 
     ScriptScope(const ScriptScope &) = delete;
@@ -28,7 +35,8 @@ class ScriptScope {
     explicit operator bool() const { return isOn_; }
 
   private:
-    uintptr_t slot_ = 0; /* what this has to clear again */
+    uintptr_t slot_ = 0; /* what this has to put back */
+    uintptr_t before_ = 0;
     bool isOn_ = false;
 };
 

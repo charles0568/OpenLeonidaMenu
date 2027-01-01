@@ -1,7 +1,7 @@
 #include "self/self.hpp"
 
 #include "common/entity_data.hpp"
-#include "wanted/wanted.hpp"
+#include "common/lowest_is.hpp"
 
 using namespace ol;
 
@@ -50,21 +50,23 @@ constexpr Setting settings[] = {
 
 constexpr const OffsetId *alphaNeeds = needs<menu::natives::entitySetAlpha, menu::natives::entityResetAlpha>;
 
-constexpr Item items[] = {
-    Toggle("Incognito mode", incognito)
-        .needs(needs<incognitoNeeds>)
-        .about("People and police ignore you, and you never get wanted stars"),
-    Number("Noise of my steps (%)", stepNoise, noiseRange)
-        .needs(needs<addresses::entityObject, menu::addresses::pedPresence, menu::values::presenceHeard,
-                     menu::values::presenceNoise>)
-        .about("How far away others hear you walk and run: 100 is normal, 0 next to nothing"),
-    Section("Invisible"),
+constexpr Item invisibleItems[] = {
     Toggle("Invisible", invisible)
         .needs(alphaNeeds)
         .about("Only changes how you look; use Incognito mode so that nobody notices you"),
-    Number("Invisible alpha (%)", visibility, visibilityRange)
+    Number("How visible", visibility, visibilityRange, "%")
+        .foundBy("alpha invisibility transparent")
+        .partOf(invisible)
         .needs(alphaNeeds)
-        .about("How much of you can still be seen: 0 is nothing"),
+        .about("How much of you can still be seen; 0% is nothing"),
+};
+
+constexpr Item stepNoiseItems[] = {
+    Number("Noise of my steps", stepNoise, noiseRange, "%")
+        .shows(percentOfNormal)
+        .needs(needs<addresses::entityObject, menu::addresses::pedPresence, menu::values::presenceHeard,
+                     menu::values::presenceNoise>)
+        .about("How far away others hear you walk and run; 100% is normal, 0% next to nothing"),
 };
 
 } // namespace
@@ -79,4 +81,5 @@ const Feature stealthFeature = {
         },
 };
 
-const Page stealthPage = {.title = "Stealth & invisibility", .items = items};
+const Rows invisibleRows = invisibleItems;
+const Rows stepNoiseRows = stepNoiseItems;

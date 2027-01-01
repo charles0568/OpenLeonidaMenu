@@ -5,6 +5,7 @@
 #include "menu.hpp"
 
 #include "core/controls.hpp"
+#include "core/external_pad.hpp"
 #include "core/host.hpp"
 
 #include <algorithm>
@@ -14,7 +15,7 @@
 using namespace ol;
 
 TEST(loadsSavedSettings) {
-    test::start("max_options=6\naccent=2\n");
+    test::start("max_options=6\ntheme=Blue\n");
     CHECK_EQUAL(config.theme.rows, 6);
     CHECK_EQUAL(config.theme.accent, 2);
 }
@@ -63,6 +64,30 @@ TEST(tellsWhichRowIsSelected) {
     test::frame();
     test::frame(buttons::circle);
     CHECK(selectedItem() == nullptr);
+}
+
+TEST(tellsWhetherAPageIsOpen) {
+    test::start();
+    const Page &first = menuDefinition.firstPage;
+    test::openMenu();
+    CHECK(isPageOpen(first));
+    const Page *below = nullptr;
+    for (const Item &item : first.items) {
+        if (!below && item.kind() == ItemKind::Submenu) {
+            CHECK(test::choose(item.label()));
+            below = &item.page();
+        }
+    }
+    CHECK(isPageOpen(*below));
+    CHECK(isPageOpen(first));
+    test::press(test::openCombo);
+    CHECK(!isPageOpen(*below));
+    CHECK(!isPageOpen(first));
+    test::openMenu();
+    CHECK(isPageOpen(*below));
+    test::press(buttons::circle);
+    CHECK(!isPageOpen(*below));
+    CHECK(isPageOpen(first));
 }
 
 TEST(hidesOnlyTheButtonsItUses) {
@@ -121,6 +146,23 @@ TEST(aFeatureKeepsItsButtonsFromTheGame) {
     CHECK_EQUAL(test::frame(buttons::l1), buttons::l1); /* until it is released */
     test::frame();
     CHECK_EQUAL(test::frame(buttons::l1), 0);
+}
+
+TEST(aFeatureGivesAHiddenButtonBackWhileItIsHeld) {
+    test::start();
+    test::onFrame = [] { hideButtons(buttons::l1); };
+    test::frame();
+    CHECK_EQUAL(test::frame(buttons::l1), buttons::l1);
+    test::onFrame = [] { returnButtons(buttons::l1); };
+    test::frame(buttons::l1);
+    CHECK_EQUAL(test::frame(buttons::l1), 0U);
+    test::onFrame = [] { /* another feature needs it */
+                         returnButtons(buttons::l1);
+                         hideButtons(buttons::l1);
+    };
+    test::frame(buttons::l1);
+    CHECK_EQUAL(test::frame(buttons::l1), buttons::l1);
+    test::onFrame = nullptr;
 }
 
 TEST(theGameGetsItsButtonsBackWithoutFrames) {
@@ -324,6 +366,74 @@ TEST(theGameSeesAPretendedStick) {
     CHECK_EQUAL(test::game.seenStick.y, 90);
 }
 
+TEST(aFeatureTakesTheWholeController) {
+    static Input taken;
+    static Input left;
+    test::start();
+    test::game.leftStick = {.x = 100, .y = -100};
+    test::game.rightStick = {.x = 90};
+    test::onFrame = [] {
+        left = padInput();
+        taken = takeController();
+        CHECK_EQUAL(padInput().held, 0);
+    };
+    test::frame();
+    const uint32_t hidden = test::frame(buttons::r2 | buttons::cross | buttons::options);
+    CHECK_EQUAL(hidden & (buttons::r2 | buttons::cross | buttons::options), buttons::r2 | buttons::cross);
+    CHECK_EQUAL(test::game.seenLeftStick.x, 0);
+    CHECK_EQUAL(test::game.seenLeftStick.y, 0);
+    CHECK_EQUAL(test::game.seenStick.x, 0);
+    CHECK_EQUAL(taken.leftStick.x, 100);
+    CHECK_EQUAL(taken.rightStick.x, 90);
+    CHECK(taken.isPressed(buttons::cross));
+    CHECK_EQUAL(left.held, 0); /* also before it is taken again */
+    CHECK_EQUAL(left.leftStick.x, 0);
+
+    test::openMenu(); /* which still gets its buttons */
+    CHECK(isMenuOpen());
+    test::frame(buttons::padDown);
+    CHECK(!taken.isHeld(buttons::padDown));
+    test::press(test::openCombo);
+
+    PadAnswer answer = {};
+    for (int32_t i = 0; i < 61; i++) { /* the game loads, without frames */
+        answer = ol_core_pad(0, 100, 0, 90, 0, 0);
+    }
+    CHECK_EQUAL(answer.leftX, 100 + 128);
+    CHECK_EQUAL(answer.rightX, 90 + 128);
+
+    test::onFrame = nullptr;
+    test::frames(2);
+    CHECK_EQUAL(test::game.seenLeftStick.x, 100);
+    CHECK_EQUAL(test::game.seenStick.x, 90);
+    CHECK_EQUAL(padInput().leftStick.x, 100);
+    test::game.leftStick = {};
+    test::game.rightStick = {};
+}
+
+TEST(aHiddenTriggerIsNotPulled) {
+    constexpr int32_t ours = 0;
+    constexpr int32_t other = 7;
+    const auto read = [](int32_t id) {
+        GamePad pad = {.buttons = buttons::l2 | buttons::r2, .l2 = 200, .r2 = 255, .isConnected = true};
+        ol_core_external_pad(&pad, id);
+        return pad;
+    };
+    test::start();
+    test::onFrame = [] { hideButtons(buttons::r2); };
+    test::frame();
+    CHECK_EQUAL(static_cast<int32_t>(read(ours).r2), 0);
+    CHECK_EQUAL(static_cast<int32_t>(read(ours).l2), 200);
+    CHECK_EQUAL(static_cast<int32_t>(read(other).r2), 255);
+
+    test::onFrame = nullptr;
+    test::frame(buttons::r2);
+    test::frame(buttons::r2);
+    CHECK_EQUAL(static_cast<int32_t>(read(ours).r2), 0); /* until it is released */
+    test::frame();
+    CHECK_EQUAL(static_cast<int32_t>(read(ours).r2), 255);
+}
+
 TEST(aTickInsideATickIsIgnored) {
     static uint32_t framesInside;
     test::start();
@@ -382,7 +492,7 @@ TEST(changedValuesShowAtOnce) {
     test::press(buttons::padRight);
     CHECK_EQUAL(config.theme.scale, 120);
     CHECK(test::shows(">120%<"));
-    CHECK(test::shows(">2/10<"));
+    CHECK(test::shows(">2/13<"));
 }
 
 TEST(theLayoutStaysOnTheScreen) {
@@ -408,7 +518,7 @@ TEST(theMenuNeedsTheHud) {
 
     test::game.isHudVisible = true;
     test::frame();
-    CHECK_EQUAL(fakeGfx.text, "");
+    CHECK(!test::shows("Main Page"));
     test::openMenu();
     CHECK(test::shows("Main Page"));
 }
@@ -460,8 +570,8 @@ TEST(textsHaveTheColorsAndFontsOfTheTheme) {
     CHECK(!test::shows(R"(face="$font22")"));
     CHECK(!test::shows("#123456"));
 
-    config.theme.titleFont = static_cast<int32_t>(TextFont::Machine);
-    config.theme.rowFont = static_cast<int32_t>(TextFont::Book);
+    config.theme.titleFont = static_cast<int32_t>(TextFont::Machine) + 1; /* after that of the theme */
+    config.theme.rowFont = static_cast<int32_t>(TextFont::Book) + 1;
     config.theme.colors[static_cast<int32_t>(ColoredPart::RowText)] = 0x123456;
     test::frames(2);
     CHECK(test::shows(R"(face="$font22")"));
@@ -500,4 +610,39 @@ TEST(thePauseMenuGetsTheButtons) {
     CHECK(test::shows("Main Page"));
     CHECK((test::frame(buttons::circle) & buttons::circle) != 0);
     CHECK(!isMenuOpen());
+}
+
+TEST(aFeatureClosesThePageItIsOn) {
+    test::start();
+    test::openMenu();
+    CHECK(test::choose("Inner"));
+    CHECK(test::shows(">Inner Page<"));
+    test::onFrame = closePage;
+    test::frame();
+    test::onFrame = nullptr;
+    test::frame();
+    CHECK(test::shows(">Main Page<"));
+    test::onFrame = closePage; /* the first page stays */
+    test::frame();
+    test::onFrame = nullptr;
+    test::frame();
+    CHECK(test::shows(">Main Page<"));
+}
+
+TEST(aFeatureClosesAPageFromTheOnesBelowIt) {
+    test::start();
+    test::openMenu();
+    static const Page *garage;
+    CHECK(test::select("Garage"));
+    garage = &selectedItem()->page();
+    test::press(buttons::cross);
+    CHECK(test::choose("Fast (2)"));
+    CHECK(isPageOpen(*garage));
+    test::onFrame = [] { closePage(*garage); };
+    test::frame();
+    test::frame(); /* it is not open any more, so nothing happens */
+    test::onFrame = nullptr;
+    test::frame();
+    CHECK(test::shows(">Main Page<"));
+    CHECK_EQUAL(selectedItem()->label(), "Garage");
 }

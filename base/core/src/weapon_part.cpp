@@ -1,64 +1,22 @@
 #include "ol/weapon_part.hpp"
 
+#include "core/asset_table.hpp"
 #include "core/item_catalog.hpp"
 #include "core/item_text.hpp"
-#include "core/request.hpp"
+#include "core/owned_items.hpp"
 #include "core/swatch.hpp"
 #include "ol/game_text.hpp"
 #include "ol/inventory.hpp"
 #include "ol/memory.hpp"
+#include "ol/statistics.hpp"
 
 namespace ol {
 
 namespace {
 
-constexpr uint32_t mostItems = 1024;  /* of one person */
-constexpr uint32_t mostChildren = 64; /* of one item */
-constexpr uint32_t mostSlots = 64;    /* of one gun */
+constexpr uint32_t mostSlots = 64; /* of one gun */
 
-/* --- The items somebody has ------------------------------------------------------------------- */
-
-/* An item in an inventory. A gun has one inside it that stands for all of its parts, and that has the parts inside. */
-struct OwnedItem {
-    uint8_t unknown1[0x8];
-    uintptr_t children;
-    uint16_t childCount;
-    uint8_t unknown2[0xe];
-    uint64_t id[2];
-    uint8_t unknown3[0x8];
-    uintptr_t info;
-    WeaponSlot slot;
-    uint32_t state;
-    uint8_t unknown4[0x8];
-    int32_t place; /* on the body, or negative for a weapon that is not on it */
-};
-
-static_assert(offsetof(OwnedItem, id) == 0x20, "items must match the game");
-static_assert(offsetof(OwnedItem, info) == 0x38, "items must match the game");
-static_assert(offsetof(OwnedItem, place) == 0x50, "items must match the game");
-
-constexpr uint32_t inUse = 1;  /* in the state of an item */
 constexpr int32_t inHands = 0; /* the place of an item */
-
-/* The item that it is one of. */
-uint32_t itemOf(const OwnedItem &owned) {
-    return memory::read<uint32_t>(owned.info + 0x8);
-}
-
-/* Calls `visit` for each item in a list until it returns true. Returns whether it did. */
-template <typename Visit> bool visitItems(uintptr_t items, uint32_t count, uint32_t most, Visit visit) {
-    for (uint32_t i = 0; items != 0 && i < count && i < most; i++) {
-        const uintptr_t address = memory::readPointer(items + (i * sizeof(uintptr_t)));
-        if (address != 0 && visit(memory::read<OwnedItem>(address))) {
-            return true;
-        }
-    }
-    return false;
-}
-
-template <typename Visit> bool visitChildren(const OwnedItem &of, Visit visit) {
-    return visitItems(of.children, of.childCount, mostChildren, visit);
-}
 
 /* --- Parts -------------------------------------------------------------------------------------- */
 
@@ -172,7 +130,7 @@ OwnedItem holderOf(const Entity &owner, Weapon weapon) {
     }
     const ItemCatalog catalog;
     OwnedItem gun = {};
-    visitItems(all->items, all->count, mostItems, [&](const OwnedItem &item) {
+    visitItems(all->items, all->count, [&](const OwnedItem &item) {
         if (itemOf(item) != static_cast<uint32_t>(weapon) || (gun.info != 0 && !isCloser(item, gun))) {
             return false;
         }
@@ -227,104 +185,6 @@ class GunSlots {
     int32_t size_ = 0;
 };
 
-/* --- Changes ------------------------------------------------------------------------------------ */
-
-constexpr uint32_t customised = 0x644afcbe; /* the reason for a change, which the game does not announce */
-
-/* Scripts mark each change with a class, of which the game only looks at the id. */
-struct ChangeClass {
-    uint64_t unknown[2];
-    uint64_t id;
-};
-
-constexpr ChangeClass additionClass = {.unknown = {}, .id = 0xd21b3990df027728};
-constexpr ChangeClass removalClass = {.unknown = {}, .id = 0x5c1d1191fbc36cf7};
-
-/* An id as scripts have it, with the halves of each number swapped. */
-struct ScriptId {
-    uint32_t parts[4] = {};
-};
-
-ScriptId scriptIdOf(const OwnedItem &item) {
-    return {
-        .parts =
-            {
-                static_cast<uint32_t>(item.id[0] >> 32U),
-                static_cast<uint32_t>(item.id[0]),
-                static_cast<uint32_t>(item.id[1] >> 32U),
-                static_cast<uint32_t>(item.id[1]),
-            },
-    };
-}
-
-struct Addition {
-    const ChangeClass *type = &additionClass;
-    uint32_t reason = customised;
-    uint32_t unknown1[6] = {};
-    uint32_t item = 0;
-    int32_t amount = 1;
-    ScriptId parent = {};
-    WeaponSlot slot = WeaponSlot::None;
-    uint32_t unknown2[2] = {};
-    uintptr_t unknown3 = 0;
-};
-
-struct Removal {
-    const ChangeClass *type = &removalClass;
-    uint32_t reason = customised;
-    uint32_t unknown[2] = {};
-    uint32_t item = 0;
-    ScriptId id = {};
-    int64_t amount = 1;
-};
-
-static_assert(offsetof(Addition, item) == 0x24, "changes must match the game");
-static_assert(offsetof(Addition, slot) == 0x3c, "changes must match the game");
-static_assert(sizeof(Addition) == 0x50, "changes must match the game");
-static_assert(offsetof(Removal, id) == 0x18, "changes must match the game");
-static_assert(sizeof(Removal) == 0x30, "changes must match the game");
-
-/* Several changes that the game makes together, or not at all. */
-class InventoryChange {
-  public:
-    explicit InventoryChange(const Entity &owner) {
-        if (const InventoryData *all = Inventory(owner).data(); all && areKnown(needs<Gun::partNeeds>)) {
-            number_ = natives::inventoryChangeBegin.call<int32_t>(all->owner, customised, -1);
-        }
-    }
-
-    void add(const WeaponPart &part, const OwnedItem &holder) {
-        static Addition change;
-        if (number_ >= 0) {
-            change = {.item = part.id, .parent = scriptIdOf(holder), .slot = part.slot};
-            natives::inventoryChangeAdd.call(number_, &change);
-            isEmpty_ = false;
-        }
-    }
-
-    void remove(const OwnedItem &item) {
-        static Removal change;
-        if (number_ >= 0) {
-            change = {.item = itemOf(item), .id = scriptIdOf(item)};
-            natives::inventoryChangeAdd.call(number_, &change);
-            isEmpty_ = false;
-        }
-    }
-
-    /* Returns false when the game refuses. */
-    [[nodiscard]] bool commit() const {
-        if (number_ < 0) {
-            return false;
-        }
-        const auto request = natives::inventoryChangeCommit.call<uint32_t>(number_);
-        return isEmpty_ || isAccepted(request);
-    }
-
-  private:
-    bool isEmpty_ = true;
-    int32_t number_ = -1;
-};
-
 } // namespace
 
 const char *nameOf(const WeaponPart &part) {
@@ -338,6 +198,14 @@ const char *finishOf(const WeaponPart &part) {
 uint32_t colorOf(const WeaponPart &part) {
     const bool isLook = contains(lookSlots, part.slot);
     return isLook ? swatchOf(part.id) : noColor;
+}
+
+int32_t roundsIn(const WeaponPart &part) {
+    constexpr uintptr_t statisticCount = 0x14;
+    constexpr uintptr_t statisticList = 0x18;
+    const uintptr_t asset = AssetTable(addresses::weaponParts).find(part.id);
+    const uintptr_t data = asset ? memory::readPointer(asset + offsetof(Asset, data)) : 0;
+    return data ? Statistics(data + statisticCount, data + statisticList).get<int32_t>(Statistic::Rounds, 0) : 0;
 }
 
 Gun::operator bool() const {
@@ -358,7 +226,7 @@ List<WeaponPart> Gun::parts(List<WeaponPart> room) const {
     PartWriter parts(room);
     const ItemCatalog catalog;
     visitChildren(holderOf(owner_, weapon_), [&](const OwnedItem &part) {
-        parts.add(read(catalog.find(itemOf(part)), part.slot));
+        parts.add(read(catalog.find(itemOf(part)), WeaponSlot{part.slot}));
         return false;
     });
     return parts.written();
@@ -389,7 +257,7 @@ bool Gun::fit(List<const WeaponPart> parts) const {
     InventoryChange change(owner_);
     for (const WeaponPart &part : parts) {
         const bool isThere = visitChildren(holder, [&](const OwnedItem &old) {
-            if (old.slot != part.slot) {
+            if (WeaponSlot{old.slot} != part.slot) {
                 return false;
             }
             if (itemOf(old) != part.id) {
@@ -398,7 +266,7 @@ bool Gun::fit(List<const WeaponPart> parts) const {
             return itemOf(old) == part.id;
         });
         if (!isThere) {
-            change.add(part, holder);
+            change.add(part.id, holder, static_cast<uint32_t>(part.slot));
         }
     }
     return change.commit();
@@ -411,7 +279,7 @@ bool Gun::takeOff(List<const WeaponSlot> slots) const {
     }
     InventoryChange change(owner_);
     visitChildren(holder, [&](const OwnedItem &part) {
-        if (contains(slots, part.slot)) {
+        if (contains(slots, WeaponSlot{part.slot})) {
             change.remove(part);
         }
         return false;
@@ -420,13 +288,11 @@ bool Gun::takeOff(List<const WeaponSlot> slots) const {
 }
 
 bool Gun::useParts() const {
-    static ScriptId id;
     const InventoryData *all = Inventory(owner_).data();
     bool isAnyNew = false;
     visitChildren(holderOf(owner_, weapon_), [&](const OwnedItem &part) {
-        if ((part.state & inUse) == 0) {
-            id = scriptIdOf(part);
-            natives::inventoryUseItem.call(all->owner, &id, true, customised);
+        if (!part.isInUse()) {
+            setInUse(*all, part, true, InventoryChange::silent);
             isAnyNew = true;
         }
         return false;

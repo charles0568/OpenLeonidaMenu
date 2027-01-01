@@ -114,12 +114,12 @@ void Chauffeur::call() {
     constexpr float distance = 4.0F; /* metres */
     const Player player = Player::current();
     if (step_ != Step::None) {
-        showHelp("Your chauffeur is already there.");
+        showProblem("Your chauffeur is already there.");
         return;
     }
     vehicle_ = player.vehicle();
     if (!vehicle_ || freeSeat(vehicle_) == seats::driver) {
-        showHelp("Get in a vehicle with a free seat first.");
+        showProblem("Get in a vehicle with a free seat first.");
         return;
     }
     const bool isAccepted = requestPerson(
@@ -139,7 +139,7 @@ void Chauffeur::appear(const Person &person) {
     if (!person || step_ != Step::Coming || player.vehicle() != vehicle_) {
         person.remove();
         forget();
-        showHelp("Your chauffeur could not come. Try again.");
+        showProblem("Your chauffeur could not come. Try again.");
         return;
     }
     driver_ = person;
@@ -162,13 +162,13 @@ void Chauffeur::swap() {
         driver_.enter(vehicle_);
     } else if (isLate()) {
         sendAway();
-        showHelp("There is no room at the wheel.");
+        showProblem("There is no room at the wheel.");
     }
 }
 
 void Chauffeur::sendAway() {
     if (step_ == Step::None) {
-        showHelp("You have no chauffeur.");
+        showProblem("You have no chauffeur.");
         return;
     }
     vehicle_.letEngineStop();
@@ -201,7 +201,7 @@ void Chauffeur::order() const {
 void Chauffeur::wait(const char *reason) {
     if (isOrdered_ || !hasArrived_) {
         driver_.stop();
-        showHelp(reason);
+        showProblem(reason);
     }
     isOrdered_ = false;
     hasArrived_ = true;
@@ -282,7 +282,7 @@ constexpr Setting settings[] = {
     {"chauffeur_seat", seat, seatNames, 1},
 };
 
-constexpr Item items[] = {
+constexpr Item chauffeurItems[] = {
     Action("Call a chauffeur", [] { chauffeur.call(); })
         .needs(needs<personNeeds, fightNeeds, Person::enterNeeds, Vehicle::seatNeeds, Vehicle::engineNeeds,
                      Entity::removeNeeds, menu::addresses::waypoint, menu::natives::pedSeat, menu::natives::pedDriveTo,
@@ -290,12 +290,12 @@ constexpr Item items[] = {
         .about("Takes the wheel of the vehicle you sit in and drives you"),
     Choice("Drive me", destinationKind, trip::names)
         .onChange([] { chauffeur.plan(); })
-        .about("To my waypoint: set one on the map first"),
+        .about("For To my waypoint, set one on the map first"),
     Choice("Driving style", style, styleNames)
         .onChange([] { chauffeur.plan(); })
         .about("Reckless goes through red lights and around others"),
-    Choice("My seat", seat, seatNames),
-    Action("Send away", [] { chauffeur.sendAway(); }).about("You take the wheel again"),
+    Choice("My seat", seat, seatNames).about("Where you sit while the chauffeur drives"),
+    Action("Send the chauffeur away", [] { chauffeur.sendAway(); }).about("You take the wheel again"),
 };
 
 } // namespace
@@ -307,4 +307,4 @@ const Feature chauffeurFeature = {
     .stop = [] { return chauffeur.stop(); },
 };
 
-const Page chauffeurPage = {.title = "Chauffeur", .items = items};
+const Rows chauffeurRows = chauffeurItems;

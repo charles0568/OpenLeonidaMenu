@@ -4,6 +4,8 @@ namespace ol {
 
 namespace {
 
+/* The names here are the same in every language. */
+
 struct PartName {
     uint32_t key;
     const char *name;

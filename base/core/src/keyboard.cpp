@@ -2,7 +2,6 @@
 #include "core/keyboard_abi.hpp"
 
 #include "ol/text.hpp"
-#include "ol/translation.hpp"
 
 namespace ol {
 
@@ -62,12 +61,13 @@ bool isTyping() {
     return whenDone != nullptr;
 }
 
-bool typeText(const char *title, const char *start, void (*done)(const char *text)) {
+bool typeText(RowText title, const char *start, void (*done)(const char *text)) {
     if (!done || isTyping() || !areKnown(needs<typingNeeds>) || state() == KeyboardState::Open ||
         addresses::systemScreen.variable<uint8_t>() != 0) {
         return false;
     }
-    titleText.set(Translated(title).text());
+    char shown[(longestTyped * 3) + 1];
+    titleText.set(ShownWriter(shown).append(title).text());
     startText.set(start);
     const KeyboardRequest request = {.title = titleText.letters(), .start = startText.letters()};
     addresses::keyboardOpen.function<void(const KeyboardRequest *)>()(&request);

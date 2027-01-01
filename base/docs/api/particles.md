@@ -31,6 +31,9 @@ constexpr Item items[] = {
 | `placeParticle(...)`, `stopParticle(number)` | goes on at a place, until you stop it |
 | `ParticleLoop` | goes on, on some parts of an entity |
 
+The last two take a color: a place in `particleColors`, and after it one of your own as 0xRRGGBB, which goes before the
+one from the list.
+
 A `ParticleLoop` moves along with somebody. Update it in every frame:
 
 ```cpp

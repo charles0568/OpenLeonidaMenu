@@ -1,3 +1,5 @@
+#include "fake_process.hpp"
+
 #include "ol_loader/log.hpp"
 #include "ol_loader/process.hpp"
 
@@ -13,6 +15,9 @@ bool Process::readBytes(uint64_t address, std::span<uint8_t> out) const {
 }
 
 bool Process::write(uint64_t address, Bytes bytes) const {
+    if (fake::refusesWrites) {
+        return false;
+    }
     std::memcpy(reinterpret_cast<void *>(address), bytes.data(), bytes.size());
     return true;
 }

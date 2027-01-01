@@ -91,18 +91,21 @@ constexpr CatalogGroup thingsToDo[] = {
 void doThing(const CatalogEntry &entry) {
     constexpr int32_t untilStopped = -1;
     constexpr float anyTime = -1.0F;
-    const List<const Person> people = animated::choosePeople();
+    animated::choosePeople();
+    const List<const Person> people = animated::readyPeople({.thing = entry.name});
     for (const Person &person : people) {
         menu::natives::pedDo.call(person, static_cast<uint32_t>(entry.id), untilStopped, 1, 0, anyTime, 0);
     }
     if (people.size() == 0) {
-        showHelp("There is nobody on foot to do it.");
+        animated::explainNobody();
     }
 }
 
 void openThings(const Page & /*page*/) {
     static Catalog catalog;
-    static constexpr Item stop = Action("Stop", animated::stopPeople).needs(needs<natives::pedStopTasks>);
+    static constexpr Item stop = Action("Stop", animated::stopPeople)
+                                     .needs(needs<natives::pedStopTasks>)
+                                     .about("Those you chose move normally again");
     catalog = {
         .groups = thingsToDo,
         .choose = doThing,
@@ -115,15 +118,15 @@ void openThings(const Page & /*page*/) {
 /* --- Face and walk --------------------------------------------------------------------------- */
 
 constexpr const char *faceNames[] = {
-    "Normal",  "Angry",    "Furious", "Agitated", "Anxious", "Brave", "Curious",   "Excited",
-    "Nervous", "Panicked", "Sad",     "Scared",   "Shocked", "Tired", "Exhausted", nullptr,
+    "Normal",   "Angry", "Furious", "Agitated", "Anxious", "Brave",     "Curious",      "Excited", "Nervous",
+    "Panicked", "Sad",   "Scared",  "Shocked",  "Tired",   "Exhausted", "Sexy (Lucia)", nullptr,
 };
 constexpr uint32_t faces[] = {
     textKeyOf("default_angry"),   textKeyOf("default_furious"),   textKeyOf("default_agitated"),
     textKeyOf("default_anxious"), textKeyOf("default_brave"),     textKeyOf("default_curious"),
     textKeyOf("default_excited"), textKeyOf("default_nervous"),   textKeyOf("default_panic"),
     textKeyOf("default_sad"),     textKeyOf("default_scared"),    textKeyOf("default_shocked"),
-    textKeyOf("default_tired"),   textKeyOf("default_exhausted"),
+    textKeyOf("default_tired"),   textKeyOf("default_exhausted"), 0xd089ddca,
 };
 static_assert(count(faceNames) == count(faces) + 2, "one name for each face");
 
@@ -226,8 +229,10 @@ constexpr Setting settings[] = {
 };
 
 constexpr Item items[] = {
-    Choice("Face", face, faceNames).needs(needs<menu::natives::pedMood, menu::natives::pedClearMood>),
-    Choice("Walk", walk, walkNames).needs(needs<menu::natives::pedWalkStyle>),
+    Choice("Face", face, faceNames)
+        .needs(needs<menu::natives::pedMood, menu::natives::pedClearMood>)
+        .about("The mood that you can see on your face"),
+    Choice("Walk", walk, walkNames).needs(needs<menu::natives::pedWalkStyle>).about("How you walk"),
     Toggle("My bodyguards too", guardsToo).about("They get the same face and walk"),
     Toggle("Ready to fight", isReadyToFight)
         .needs(needs<menu::natives::pedFightStance>)
@@ -237,5 +242,5 @@ constexpr Item items[] = {
 } // namespace
 
 Page thingsToDoPage = {.title = "Things to do", .opened = openThings, .keepsRows = true};
-const Page facePage = {.title = "Face and walk", .items = items};
+const Page facePage = {.title = "Face & walk", .items = items};
 const Feature behaviourFeature = {.settings = settings, .frame = frame};

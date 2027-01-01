@@ -1,7 +1,5 @@
 #include "self/self.hpp"
 
-#include "common/slow_motion.hpp"
-
 using namespace ol;
 
 namespace {
@@ -130,11 +128,6 @@ bool isJumping(const Player &player) {
     return menu::natives::pedJumping.call<bool>(player);
 }
 
-bool isInAir(const Player &player) {
-    constexpr float onGround = 1.3F; /* metres */
-    return isJumping(player) || player.height() >= onGround;
-}
-
 /* The control scheme decides which of the two jumps, so this looks at what the player jumped with. */
 class JumpButton {
   public:
@@ -206,7 +199,6 @@ class Leap {
         if (secondsLeft_ <= 0.0F) {
             return;
         }
-        bracePlayer(); /* they would fall over when they land this fast */
         const bool goesOn = isInAir(player) && player.moveBy(direction_ * (speed * frameSeconds()));
         secondsLeft_ = goesOn ? secondsLeft_ - frameSeconds() : 0.0F;
     }
@@ -305,7 +297,7 @@ void dropFromSky() {
     constexpr float height = 1200.0F; /* metres */
     const Player player = Player::current();
     if (player.vehicle()) {
-        showHelp("Get out of the vehicle first.");
+        showProblem("Get out of the vehicle first.");
         return;
     }
     if (player.inventory().amountOf(ItemId::Parachute) <= 0) {
@@ -400,6 +392,9 @@ void frame() {
     if (airJumps != 0 || airDash) {
         moveInAir(player);
     }
+    if (superJump || hulk) {
+        landOnFeet();
+    }
 }
 
 /* --- The page -------------------------------------------------------------------------------- */
@@ -424,34 +419,50 @@ constexpr const OffsetId *jumpNeeds = needs<menu::natives::pedJumping, Entity::m
 constexpr const OffsetId *airNeeds = needs<menu::natives::pedJumping, Entity::moveNeeds, natives::entityHeight>;
 constexpr const OffsetId *noClipNeeds = needs<natives::entityFreeze, natives::entityMove, addresses::cameraForward>;
 
-constexpr Item items[] = {
-    Toggle("Super jump", superJump).needs(jumpNeeds).about("You jump as high as set below"),
-    Number("Jump height (m)", jumpHeight, heightRange).needs(jumpNeeds),
+constexpr Item runJumpItems[] = {
     Toggle("Super run", superRun).needs(runNeeds).about("You run faster; walking and swimming stay the same"),
-    Choice("Run speed", runSpeed, runNames).withoutPosition().needs(runNeeds),
-    slowMotion::item,
-    Section("No clip"),
-    Toggle("No clip (L1/R1 down/up, L3 fast)", noClip)
-        .needs(noClipNeeds)
-        .about("You or your vehicle fly through everything; steer with the left stick"),
-    Choice("No clip speed", noClipSpeed, noClipNames).needs(noClipNeeds),
-    Toggle("Walk through walls", throughWalls)
-        .needs(needs<Entity::moveNeeds, menu::natives::entityCollision, natives::surfaceHeight>)
-        .about("Walk against a wall to go through it"),
-    Section("In the air"),
-    Choice("Multi jump (jump in air)", airJumps, airJumpNames)
+    Choice("Run speed", runSpeed, runNames)
+        .partOf(superRun)
+        .withoutPosition()
+        .needs(runNeeds)
+        .about("How much faster you run"),
+    Toggle("Super jump", superJump)
+        .needs(needs<Entity::moveNeeds, landNeeds>)
+        .about("You jump much higher and always land on your feet"),
+    Number("Jump height", jumpHeight, heightRange, " m").partOf(superJump).needs(jumpNeeds).about("How high you jump"),
+    Choice("Multi jump", airJumps, airJumpNames)
         .needs(airNeeds)
-        .about("How many more times you can jump in the air"),
-    Toggle("Air dash (Square in air)", airDash)
+        .about("Press the jump button again while you are in the air"),
+    Toggle("Air dash", airDash)
         .needs(airNeeds)
-        .about("Shoots you forward or where the left stick points; Cross if you jump with Square"),
-    Number("Air dash power (m/s)", dashSpeed, dashRange).needs(airNeeds),
+        .about("Square in the air shoots you where the left stick points; Cross if you jump with Square"),
+    Number("Dash speed", dashSpeed, dashRange, " m/s")
+        .partOf(airDash)
+        .needs(airNeeds)
+        .about("How fast the air dash is"),
+};
+
+constexpr Item glideItems[] = {
     Toggle("Wingsuit glide", wingsuit)
         .needs(needs<Entity::velocityNeeds, natives::entityHeight>)
         .about("When you fall, you glide to where the camera looks; look down to dive"),
     Action("Sky drop", dropFromSky)
         .needs(needs<Player::teleportNeeds, Inventory::itemNeeds>)
         .about("Puts you 1200 m up, with a parachute if you have none; on foot only"),
+};
+
+constexpr Item noClipItems[] = {
+    Toggle("No clip", noClip)
+        .foundBy("noclip walls")
+        .needs(noClipNeeds)
+        .about("Fly through everything, also in a vehicle: left stick, R1 up, L1 down, L3 fast"),
+    Choice("No clip speed", noClipSpeed, noClipNames)
+        .partOf(noClip)
+        .needs(noClipNeeds)
+        .about("How fast you fly without L3"),
+    Toggle("Walk through walls", throughWalls)
+        .needs(needs<Entity::moveNeeds, menu::natives::entityCollision, natives::surfaceHeight>)
+        .about("Walk against a wall to go through it"),
 };
 
 } // namespace
@@ -468,4 +479,6 @@ Vec3 stickDirection() {
 
 const Feature movementFeature = {.settings = settings, .frame = frame};
 
-const Page movementPage = {.title = "Movement", .items = items};
+const Rows runJumpRows = runJumpItems;
+const Rows glideRows = glideItems;
+const Rows noClipRows = noClipItems;

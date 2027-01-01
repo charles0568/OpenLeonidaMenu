@@ -55,6 +55,25 @@ TEST(namesTheSongsForTheCore) {
     CHECK_EQUAL(listener.box->list, listener.box->wanted.list);
 }
 
+TEST(tellsTheCoreWhatTheFilesSayAboutThemselves) {
+    const auto frame = [](const std::string &name, const std::string &text) {
+        const std::string content = '\3' + text;
+        return name + std::string(3, '\0') + static_cast<char>(content.size()) + std::string(2, '\0') + content;
+    };
+    const std::string frames = frame("TIT2", std::string(62, 'x') + "\u00e9") + frame("TPE1", "The Band");
+    const SongFolder folder;
+    folder.write("a.mp3", "ID3\x04" + std::string(5, '\0') + static_cast<char>(frames.size()) + frames);
+    folder.write("b.mp3", "");
+    const Listener listener;
+    MusicPlayer player(Process(1), listener.address(), folder.path());
+    player.poll();
+    CHECK_EQUAL(listener.box->names[0], "a");
+    CHECK_EQUAL(listener.box->tags[0].title, std::string(62, 'x'));
+    CHECK_EQUAL(listener.box->tags[0].artist, "The Band");
+    CHECK_EQUAL(listener.box->tags[1].title, "");
+    CHECK_EQUAL(listener.box->tags[1].artist, "");
+}
+
 TEST(playsASongToItsEnd) {
     const SongFolder folder;
     const size_t length = (MusicBox::ringSize * 5) / 2;

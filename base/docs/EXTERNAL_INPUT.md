@@ -5,7 +5,7 @@ the console, and the real controller goes on working beside it.
 
 This is not a part of the [HTTP API](HTTP_API.md), which only uses the menu. It has its own switch and its own port.
 
-The player has to switch it on first: *Settings Menu > Enable external input*. Then the menu listens on port 8115, for the
+The player has to switch it on first: *Allow external input*, in the settings. Then the menu listens on port 8115, for the
 whole local network and for programs on the console, which use `127.0.0.1`. There is no code to type in.
 
 ## How it works

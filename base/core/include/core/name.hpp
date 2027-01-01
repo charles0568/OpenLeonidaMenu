@@ -5,10 +5,10 @@
 namespace ol {
 
 /* Some texts put together while compiling. */
-struct Name {
+struct JoinedName {
     char text[64] = {};
 
-    template <typename... Parts> explicit constexpr Name(const Parts *...parts) {
+    template <typename... Parts> explicit constexpr JoinedName(const Parts *...parts) {
         int32_t length = 0;
         const auto append = [&](const char *part) {
             for (int32_t i = 0; part[i] != '\0'; i++) {

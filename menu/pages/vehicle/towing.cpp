@@ -6,10 +6,6 @@ using namespace ol;
 
 namespace {
 
-bool hasTrailer(const Vehicle &vehicle) {
-    return vehicle && menu::natives::vehicleHasTrailer.call<bool>(vehicle);
-}
-
 Vehicle nearestTrailer() {
     constexpr float reach = 30.0F; /* metres */
     static Vehicle nearest;
@@ -29,35 +25,38 @@ Vehicle nearestTrailer() {
 }
 
 void showResult() {
-    showHelp(hasTrailer(Player::current().lastVehicle()) ? "The trailer is on."
-                                                         : "The trailer does not fit on this vehicle.");
+    if (Player::current().lastVehicle().hasTrailer()) {
+        showHelp("The trailer is on.");
+    } else {
+        showProblem("The trailer does not fit on this vehicle.");
+    }
 }
 
 void attach() {
     const Vehicle vehicle = Player::current().lastVehicle();
     if (!vehicle) {
-        showHelp("Get into a vehicle first.");
+        showProblem("Get in a vehicle first.");
         return;
     }
-    if (hasTrailer(vehicle)) {
-        showHelp("There is a trailer on this vehicle already.");
+    if (vehicle.hasTrailer()) {
+        showProblem("There is a trailer on this vehicle already.");
         return;
     }
     const Vehicle trailer = nearestTrailer();
     if (!trailer) {
-        showHelp("There is no trailer close to you.");
+        showProblem("There is no trailer close to you.");
         return;
     }
-    menu::natives::vehicleAttachTrailer.call(vehicle, trailer, 0);
+    vehicle.attachTrailer(trailer);
     Scheduler::later({.frames = 30}, showResult);
 }
 
 void detach() {
     const Vehicle vehicle = Player::current().lastVehicle();
-    if (hasTrailer(vehicle)) {
-        menu::natives::vehicleDetachTrailer.call(vehicle);
+    if (vehicle.hasTrailer()) {
+        vehicle.detachTrailer();
     } else {
-        showHelp("There is no trailer on this vehicle.");
+        showProblem("There is no trailer on this vehicle.");
     }
 }
 
@@ -69,21 +68,25 @@ void openTrailers(const Page & /*page*/) {
         .groups = vehicleGroups(),
         .choose = [](const CatalogEntry &entry) { spawnTrailer(vehicleOf(entry)); },
         .needs = needs<vehicleNeeds>,
+        .areNames = true,
     };
     trailers.openGroup(trailersPage, static_cast<int32_t>(VehicleKind::Trailer));
 }
 
-Page trailersPage = {.title = "Spawn a trailer", .opened = openTrailers};
+Page trailersPage = {.title = "Get a trailer", .opened = openTrailers};
 
-constexpr Item items[] = {
+constexpr Item trailerItems[] = {
     Action("Attach nearest trailer", attach)
-        .needs(needs<menu::natives::vehicleAttachTrailer, menu::natives::vehicleHasTrailer, nearbyNeeds>)
+        .needs(needs<natives::vehicleAttachTrailer, natives::vehicleHasTrailer, nearbyNeeds>)
         .about("A trailer within 30 m; not every vehicle can pull every trailer"),
     Action("Detach trailer", detach)
-        .needs(needs<menu::natives::vehicleDetachTrailer, menu::natives::vehicleHasTrailer>),
-    Submenu("Spawn a trailer", trailersPage).about("Puts it 10 m in front of you"),
+        .needs(needs<natives::vehicleDetachTrailer, natives::vehicleHasTrailer>)
+        .about("Lets go of the trailer behind you"),
+    Submenu("Get a trailer", trailersPage)
+        .foundBy("spawn")
+        .about("Puts it 10 m in front of you, and you stay in your vehicle"),
 };
 
 } // namespace
 
-const Page towingPage = {.title = "Towing", .items = items};
+const Rows trailerRows = trailerItems;

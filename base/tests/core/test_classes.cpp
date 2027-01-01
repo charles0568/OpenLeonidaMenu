@@ -1,9 +1,12 @@
 #include "check.hpp"
 #include "fake_entities.hpp"
 #include "fake_natives.hpp"
+#include "fake_script.hpp"
 #include "recorded.hpp"
 
 #include "ol/ol.hpp"
+
+#include <cstring>
 
 /* Entity, Person, Player, Vehicle and Inventory. */
 
@@ -110,6 +113,64 @@ TEST(removesWhatIsInTheWorld) {
     VehicleOf::result = Entities::handle(car).lo; /* the player is in it */
     CHECK(!vehicle().remove());
     CHECK_EQUAL(deletedVehicle, 0);
+}
+
+TEST(turnsAnEntityOnTheSpot) {
+    using Rotate = test::Recorded<natives::entityRotate>;
+    start();
+    Rotate::use();
+    const auto rotation = [](const Vec3 &forward, const Vec3 &right) {
+        vehicle().turnTo(forward, right);
+        return Rotate::argument<Vec3>(2);
+    };
+    constexpr float slant = 0.70710678F; /* of 45 degrees */
+    const Vec3 west = rotation({.x = -1.0F}, {.y = 1.0F});
+    CHECK_EQUAL(west.x, 0.0F);
+    CHECK_EQUAL(west.y, 0.0F);
+    CHECK_EQUAL(west.z, pi / 2.0F);
+    const Vec3 uphill = rotation({.y = slant, .z = slant}, {.x = 1.0F});
+    CHECK_EQUAL(uphill.x, pi / 4.0F);
+    CHECK_EQUAL(uphill.y, 0.0F);
+    CHECK_EQUAL(uphill.z, 0.0F);
+    const Vec3 onItsRightSide = rotation({.y = 1.0F}, {.z = -1.0F});
+    CHECK_EQUAL(onItsRightSide.y, pi / 2.0F);
+    CHECK_EQUAL(Rotate::args[0].u, vehicle().handle().lo);
+    CHECK_EQUAL(Rotate::args[4].i, 2);
+}
+
+TEST(givesAnEntityTheSpinOfAnother) {
+    using SetSpin = test::Recorded<natives::entitySpin>;
+    start();
+    SetSpin::use();
+    test::put(
+        natives::entitySpinning, +[](NativeContext *context) {
+            constexpr Vec3 spin = {.x = 0.5F, .y = -1.0F, .z = 2.0F};
+            std::memcpy(context->result, &spin, sizeof spin);
+        });
+    person().setSpin(vehicle().spin());
+    CHECK_EQUAL(SetSpin::args[0].u, person().handle().lo);
+    CHECK_EQUAL(SetSpin::argument<Vec3>(2).x, 0.5F);
+    CHECK_EQUAL(SetSpin::argument<Vec3>(2).y, -1.0F);
+    CHECK_EQUAL(SetSpin::argument<Vec3>(2).z, 2.0F);
+}
+
+TEST(letsGoOfWhatItKept) {
+    static Handle given;
+    start();
+    given = {};
+    test::put(
+        natives::entityLetGo, +[](NativeContext *context) {
+            auto *const entity = static_cast<Handle *>(context->args[0].p);
+            given = *entity;
+            *entity = {};
+        });
+    const Vehicle kept = vehicle();
+    kept.letGo();
+    CHECK(given == Handle{}); /* without a script it has no effect */
+    fake::MainScript::use();
+    kept.letGo();
+    CHECK(given == kept.handle());
+    CHECK(static_cast<bool>(kept));
 }
 
 TEST(aPersonNeedsMoreToBeInvincible) {

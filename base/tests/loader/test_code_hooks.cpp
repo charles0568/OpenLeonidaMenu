@@ -43,7 +43,7 @@ TEST(leadsTheCodeToItsTrampoline) {
     const uint64_t from = reinterpret_cast<uint64_t>(place->code.data());
     const uint8_t *const trampoline = place->room.data() + CodeHooks::trampolineSize;
     CHECK(std::ranges::equal(encodeJump(from, reinterpret_cast<uint64_t>(trampoline)),
-                             std::span(place->code).first(sizeof(CallCode))));
+                             std::span(place->code).first(sizeof(JumpCode))));
     CHECK_EQUAL(place->code[5], 0x57);
     CHECK_EQUAL(trampoline[0], 0x48);
     CHECK_EQUAL(place->room[0], 0);

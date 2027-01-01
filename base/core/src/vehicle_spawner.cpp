@@ -1,9 +1,11 @@
+#include "core/landing.hpp"
 #include "core/objects.hpp"
 #include "core/spawn.hpp"
 #include "core/spawn_abi.hpp"
 #include "ol/angle.hpp"
 #include "ol/game.hpp"
 #include "ol/nearby.hpp"
+#include "ol/player.hpp"
 #include "ol/vehicle.hpp"
 
 namespace ol {
@@ -12,6 +14,7 @@ namespace {
 
 constexpr uint32_t waitFrames = 300;
 constexpr float shapeDistance = 3.0F;
+constexpr Vec3 aboveGround = {.z = 1.0F}; /* so that a slope hides no part of it */
 constexpr uint32_t mostSlots = mostVehicles;
 
 using detail::VehicleOptions;
@@ -36,13 +39,16 @@ class VehicleSpawner {
     }
 
     void update() {
+        fallGuard_.update();
         if (step_ == Step::Idle) {
             return;
         }
         if (pacedFrames() - started_ > waitFrames) {
             fail(step_ == Step::LoadingModel ? VehicleResult::NotLoaded : VehicleResult::Refused);
         } else if (step_ == Step::LoadingModel && isModelLoaded(model())) {
-            goTo(Step::Creating);
+            choosePlace();
+        } else if (step_ == Step::LookingForRoom) {
+            lookForRoom();
         } else if (step_ == Step::Creating) {
             create();
         } else if (step_ == Step::WaitingForVehicle) {
@@ -53,7 +59,12 @@ class VehicleSpawner {
         }
     }
 
-    void reset() { step_ = Step::Idle; }
+    void reset() {
+        step_ = Step::Idle;
+        fallGuard_.stop();
+    }
+
+    [[nodiscard]] bool isBusy() const { return step_ != Step::Idle; }
 
     void stop() {
         if (step_ != Step::Idle) {
@@ -63,7 +74,7 @@ class VehicleSpawner {
     }
 
   private:
-    enum class Step : uint8_t { Idle, LoadingModel, Creating, WaitingForVehicle };
+    enum class Step : uint8_t { Idle, LoadingModel, LookingForRoom, Creating, WaitingForVehicle };
 
     [[nodiscard]] uint64_t model() const { return static_cast<uint64_t>(request_.model); }
 
@@ -81,12 +92,55 @@ class VehicleSpawner {
 
     void fail(VehicleResult result) { finish({}, result); }
 
+    void choosePlace() {
+        const Player player = Player::current();
+        const bool isSeen = request_.seenFrom.lengthSquared() > 0.0F;
+        LandingWish wish = {
+            .size = VehicleSize(request_.model),
+            .ignored = player,
+            .place = request_.position,
+            .forward = request_.forward,
+            .from = request_.seenFrom,
+            .isSomebodyThere = isSeen,
+        };
+        hasNewPlace_ = false;
+        if (request_.inTheAir || !standsOnWheels(request_.model) || !isBlocked(wish)) {
+            goTo(Step::Creating);
+            return;
+        }
+        if (!isSeen) {
+            wish.from = wish.place + aboveGround;
+        }
+        search_.start(wish);
+        goTo(Step::LookingForRoom);
+        lookForRoom();
+    }
+
+    /* Without any room it appears where it was wanted. */
+    void lookForRoom() {
+        const LandingSearch::Result result = search_.update();
+        if (result == LandingSearch::Result::Looking) {
+            return;
+        }
+        if (result == LandingSearch::Result::Found) {
+            hasNewPlace_ = true;
+            request_.position = search_.pose().ground + aboveGround;
+            request_.forward = search_.pose().forward;
+        }
+        goTo(Step::Creating);
+    }
+
     void create();
 
-    void settle(const Vehicle &vehicle) const {
-        natives::entityKeep.call(vehicle, true, 0);
+    void settle(const Vehicle &vehicle) {
+        vehicle.keep();
         if (!request_.inTheAir) {
-            vehicle.putOnGround();
+            if (hasNewPlace_) {
+                putVehicle(vehicle, search_.size(), search_.pose(), true);
+            } else {
+                vehicle.putOnGround();
+            }
+            fallGuard_.start(vehicle, request_.position);
         }
     }
 
@@ -109,9 +163,12 @@ class VehicleSpawner {
     }
 
     Step step_ = Step::Idle;
+    bool hasNewPlace_ = false; /* from the search */
     uint32_t started_ = 0;
     VehicleRequest request_;
     VehicleReady ready_ = nullptr;
+    LandingSearch search_;
+    FallGuard fallGuard_;
     uint32_t before_[mostSlots] = {}; /* the number of the vehicle in each slot, or 0 */
 };
 
@@ -170,6 +227,14 @@ bool requestVehicle(const VehicleRequest &request, VehicleReady ready) {
 
 void updateVehicleSpawning() {
     spawner.update();
+}
+
+bool isSpawning() {
+    return isPersonSpawning() || isPropSpawning() || isVehicleSpawning();
+}
+
+bool isVehicleSpawning() {
+    return spawner.isBusy();
 }
 
 void resetVehicleSpawning() {

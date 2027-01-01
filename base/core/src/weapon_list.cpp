@@ -9,12 +9,14 @@ namespace ol {
 
 namespace {
 
+/* The names here are the same in every language. */
+
 /* The hash of a weapon is also the key of its text. */
 struct Entry : WeaponInfo {
     constexpr Entry(Weapon weapon, WeaponKind kind, const char *englishName, const char *picture)
         : WeaponInfo{
               .englishName = englishName,
-              .picture = {.name = hashOf(Name("weaponspec_", picture).text)},
+              .picture = {.name = hashOf(JoinedName("weaponspec_", picture).text)},
               .weapon = weapon,
               .textKey = static_cast<uint32_t>(weapon),
               .kind = kind,

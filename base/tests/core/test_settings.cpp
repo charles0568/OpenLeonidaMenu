@@ -176,7 +176,7 @@ TEST(keepsATypedText) {
 TEST(keepsColors) {
     test::startWithoutHud();
     uint32_t (&colors)[coloredPartCount] = config.theme.colors;
-    load("color_titles=#1aB2c3\ncolor_values=#12345\ncolor_icons=none\ncolor_options=#00000g\n");
+    load("color_title_text=#1aB2c3\ncolor_values=#12345\ncolor_icons=none\ncolor_options=#00000g\n");
     CHECK_EQUAL(colors[static_cast<int32_t>(ColoredPart::TitleText)], 0x1AB2C3U);
     CHECK_EQUAL(colors[static_cast<int32_t>(ColoredPart::ValueText)], noColor);
     CHECK_EQUAL(colors[static_cast<int32_t>(ColoredPart::Icons)], noColor);
@@ -184,7 +184,7 @@ TEST(keepsColors) {
 
     colors[static_cast<int32_t>(ColoredPart::Background)] = 0x00000F;
     const std::string text = changes().value_or("");
-    CHECK(text.find("color_titles=#1AB2C3\n") != std::string::npos);
+    CHECK(text.find("color_title_text=#1AB2C3\n") != std::string::npos);
     CHECK(text.find("color_background=#00000F\n") != std::string::npos);
     CHECK(text.find("color_values=none\n") != std::string::npos);
     load("");
@@ -196,21 +196,21 @@ TEST(keepsColors) {
 TEST(aPartHasItsOwnColorOrTheOneOfTheTheme) {
     test::startWithoutHud();
     config.theme.accent = 1;
-    CHECK_EQUAL(colorOf(config.theme, ColoredPart::SelectionLeft), accents[1].left);
-    CHECK_EQUAL(colorOf(config.theme, ColoredPart::ControlsRight), accents[1].right);
+    CHECK_EQUAL(colorOf(config.theme, ColoredPart::SelectionLeft), 0x00FF00U);
+    CHECK_EQUAL(colorOf(config.theme, ColoredPart::SelectionRight), 0x008000U);
     CHECK_EQUAL(colorOf(config.theme, ColoredPart::Background), 0x0A0A0AU);
     CHECK_EQUAL(colorOf(config.theme, ColoredPart::RowText), 0xFFFFFFU);
 
     config.theme.colors[static_cast<int32_t>(ColoredPart::SelectionLeft)] = 0;
-    config.theme.barOpacity = 80;
+    config.theme.backgroundOpacity = 80;
     CHECK_EQUAL(colorOf(config.theme, ColoredPart::SelectionLeft), 0U);
-    CHECK_EQUAL(colorOf(config.theme, ColoredPart::TitleBarLeft), accents[1].left);
+    CHECK_EQUAL(colorOf(config.theme, ColoredPart::TitleBar), 0x00FF00U);
 
     resetLayout(); /* leaves the colors alone */
     CHECK_EQUAL(config.theme.accent, 1);
-    CHECK_EQUAL(config.theme.barOpacity, 80);
+    CHECK_EQUAL(lookOf(config.theme).menu.background.opacity, 80);
     CHECK_EQUAL(colorOf(config.theme, ColoredPart::SelectionLeft), 0U);
     resetColorsAndFonts();
-    CHECK_EQUAL(colorOf(config.theme, ColoredPart::SelectionLeft), accents[1].left);
-    CHECK_EQUAL(config.theme.barOpacity, 35);
+    CHECK_EQUAL(colorOf(config.theme, ColoredPart::SelectionLeft), 0x00FF00U);
+    CHECK_EQUAL(lookOf(config.theme).menu.background.opacity, 90);
 }

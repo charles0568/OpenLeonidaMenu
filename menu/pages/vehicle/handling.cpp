@@ -1,5 +1,6 @@
 #include "vehicle/handling.hpp"
 
+#include "common/lowest_is.hpp"
 #include "vehicle/handling_data.hpp"
 
 using namespace ol;
@@ -46,7 +47,7 @@ class ChangedNumber {
         if (percent == normalPercent && !section_) {
             return;
         }
-        const uintptr_t section = handlingSection(vehicle, place.section);
+        const uintptr_t section = HandlingSections::of(vehicle).find(place.section);
         const bool isNew = section != section_;
         for (int32_t wheel = 0; section && wheel < mostWheels; wheel++) {
             const uintptr_t number = addressOf(section, place, wheel);
@@ -149,7 +150,9 @@ class HandlingCopy {
     }
 
   private:
-    static uintptr_t sectionOf(uintptr_t vehicle) { return handlingSection(vehicle, menu::addresses::handlingWheels); }
+    static uintptr_t sectionOf(uintptr_t vehicle) {
+        return HandlingSections::of(vehicle).find(menu::addresses::handlingWheels);
+    }
 
     WheelHandling copied_;
     WheelHandling normal_;
@@ -188,19 +191,22 @@ void restore(const Vehicle &vehicle) {
 void copyHandling() {
     const Vehicle vehicle = Player::current().vehicle();
     if (!vehicle) {
-        showHelp("Get in a vehicle first.");
+        showProblem("Get in a vehicle first.");
         return;
     }
     restore(current); /* the sliders come on top of it again */
     handlingCopy.take(vehicle.object());
-    showHelp(handlingCopy.isEmpty() ? "This vehicle has no handling to copy."
-                                    : "Copied. Get in another vehicle and turn on Use copied handling.");
+    if (handlingCopy.isEmpty()) {
+        showProblem("This vehicle has no handling to copy.");
+    } else {
+        showHelp("Copied. Get in another vehicle and switch on Use copied handling.");
+    }
 }
 
 void changeUseCopied() {
     if (useCopied && handlingCopy.isEmpty()) {
         useCopied = false;
-        showHelp("Copy the handling of a vehicle first.");
+        showProblem("Copy the handling of a vehicle first.");
     }
 }
 
@@ -285,18 +291,42 @@ const Setting settings[] = {
 constexpr const OffsetId *numberNeeds = needs<handlingNeeds, menu::addresses::handlingEngine,
                                               menu::addresses::handlingWheels, menu::addresses::handlingBody>;
 
-constexpr Item items[] = {
-    Number("Engine power", engine, strongRange, "%").needs(numberNeeds),
-    Number("Top speed", topSpeed, speedRange, "%").needs(needs<menu::natives::vehicleTopSpeed>),
-    Number("Brake force", brakes, strongRange, "%").needs(numberNeeds),
-    Number("Handbrake", handbrake, strongRange, "%").needs(numberNeeds),
-    Number("Grip", grip, gripRange, "%").needs(numberNeeds).about("How well the tyres hold the road"),
-    Number("Slide grip", slideGrip, gripRange, "%")
+constexpr Item handlingItems[] = {
+    Number("Engine power", engine, strongRange, "%")
+        .shows(percentOfNormal)
         .needs(numberNeeds)
-        .about("How well the tyres hold while the car slides; low is good for drifting"),
-    Number("Steering lock", steering, steeringRange, "%").needs(numberNeeds).about("How far the front wheels can turn"),
-    Number("Mass", mass, massRange, "%").needs(numberNeeds).about("A heavy car pushes others away more easily"),
-    Section("Grip, brakes and steering of another vehicle"),
+        .about("How strong the engine is; 100% is normal"),
+    Number("Top speed", topSpeed, speedRange, "%")
+        .shows(percentOfNormal)
+        .needs(needs<menu::natives::vehicleTopSpeed>)
+        .about("How fast it can go; 100% is normal"),
+    Number("Brakes", brakes, strongRange, "%")
+        .shows(percentOfNormal)
+        .foundBy("force")
+        .needs(numberNeeds)
+        .about("How hard the brakes work"),
+    Number("Handbrake", handbrake, strongRange, "%")
+        .shows(percentOfNormal)
+        .needs(numberNeeds)
+        .about("How hard the handbrake works"),
+    Number("Grip", grip, gripRange, "%")
+        .shows(percentOfNormal)
+        .needs(numberNeeds)
+        .about("How well the tyres hold the road"),
+    Number("Slide grip", slideGrip, gripRange, "%")
+        .shows(percentOfNormal)
+        .needs(numberNeeds)
+        .about("How well the tyres hold while the vehicle slides; low is good for drifting"),
+    Number("Steering angle", steering, steeringRange, "%")
+        .shows(percentOfNormal)
+        .foundBy("lock")
+        .needs(numberNeeds)
+        .about("How far the front wheels can turn"),
+    Number("Weight", mass, massRange, "%")
+        .shows(percentOfNormal)
+        .foundBy("mass")
+        .needs(numberNeeds)
+        .about("A heavy vehicle pushes others away more easily"),
     Action("Copy this vehicle's handling", copyHandling)
         .needs(numberNeeds)
         .about("Remembers how it drives, to use it in another vehicle"),
@@ -304,8 +334,7 @@ constexpr Item items[] = {
         .onChange(changeUseCopied)
         .needs(numberNeeds)
         .about("Every vehicle you drive gets the grip, brakes and steering you copied"),
-    Section("Back to normal"),
-    Action("Reset handling", reset).about("Everything on this page back to 100 %, and Drift mode off"),
+    Action("Reset handling", reset).about("All of these back to 100%, and Drift mode off"),
 };
 
 } // namespace
@@ -315,4 +344,4 @@ bool noSpeedCap;
 
 const Feature handlingFeature = {.settings = settings, .frame = frame};
 
-const Page handlingPage = {.title = "Handling", .items = items};
+const Rows handlingRows = handlingItems;

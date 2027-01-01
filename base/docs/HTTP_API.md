@@ -3,13 +3,13 @@
 Phone apps, web pages, scripts and payloads on the console can read and use the whole menu over HTTP, with JSON. It works
 in every fork, and new pages and rows are there by themselves.
 
-The player has to switch it on first: *Settings Menu > Allow external apps (HTTP API)*. Then the menu listens on port 8114, for the
+The player has to switch it on first: *Allow external apps*, in the settings. Then the menu listens on port 8114, for the
 whole local network and for programs on the console, which use `127.0.0.1`. There is no code to type in.
 
 ```sh
 curl http://<console>:8114/v1/info
 curl "http://<console>:8114/v1/page?path=settings_menu"
-curl -d '{"path": "self_menu", "row": "god_mode", "value": true}' http://<console>:8114/v1/set
+curl -d '{"path": "player", "row": "god_mode", "value": true}' http://<console>:8114/v1/set
 curl -N http://<console>:8114/v1/events
 ```
 
@@ -29,7 +29,7 @@ curl -N http://<console>:8114/v1/events
 | Request | What it does |
 |---|---|
 | `GET /v1/page?path=` | The rows of any page. No path is the first page |
-| `POST /v1/set` | Gives a switch, number or choice a value |
+| `POST /v1/set` | Gives a switch, number, choice or color a value |
 | `POST /v1/press` | What Cross does on a row |
 | `POST /v1/teleport` | Takes the player to a place. Without `z` it lands on the ground |
 
@@ -45,9 +45,22 @@ curl -N http://<console>:8114/v1/events
 
 | Request | What it does |
 |---|---|
-| `GET /v1/info` | Version of the API, name and version of the menu, whether the player is in the game |
+| `GET /v1/info` | Version of the API, name and version of the menu, whether the player is in the game, how many frames the menu got |
 | `GET /v1/events` | Live updates |
 | `GET /v1/picture?name=` | The picture of a car, a weapon, a rim, a hair style and so on, as a PNG. The name is the `picture` of its row |
+
+## Which menu it is
+
+`GET /v1/info`
+
+```json
+{"api": 1, "menu": "openleonida", "version": "1.0.0", "base": "1.0.0", "build": "1a2b3c4", "inGame": true,
+ "frames": {"game": 7200, "menu": 7200}}
+```
+
+`frames` counts the frames of the game since the menu was loaded, and those in which the menu had its turn. Ask twice
+while playing and compare how much each has gone up: when `menu` falls behind, the menu misses frames. A loading screen in
+between spoils the result, as the menu has no turn there.
 
 ## What the TV shows
 
@@ -63,14 +76,14 @@ curl -N http://<console>:8114/v1/events
     {"button": "cross", "does": "Open"}, {"button": "circle", "does": "Close"}, {"button": "r3", "does": "Search"},
     {"button": "l1"}, {"button": "r1"}
   ],
-  "path": "self_menu",
-  "title": "Self Menu",
+  "path": "player",
+  "title": "Player",
   "selected": "god_mode",
   "rows": [
     {"id": "god_mode", "kind": "toggle", "label": "God mode", "about": "Nothing can hurt you", "value": true},
     {"id": "speed", "kind": "number", "label": "Speed", "value": 3, "min": 0, "max": 10, "step": 1, "decimals": 0, "unit": "x"},
     {"id": "style", "kind": "choice", "label": "Style", "value": 1, "names": ["Normal", "Fast"]},
-    {"id": "health_body", "kind": "page", "label": "Health & body", "path": "self_menu/health_body"}
+    {"id": "body_condition", "kind": "page", "label": "Body condition", "path": "player/body_condition"}
   ]
 }
 ```
@@ -78,13 +91,19 @@ curl -N http://<console>:8114/v1/events
 `GET /v1/page` gives the same rows for any page. A program follows the rows of kind `page` to list the whole menu, so new
 features show up by themselves.
 
+"Add to", the window that `triangle` opens in the middle of the TV, comes like a page, with `null` as its `path`. So does
+a question with Yes and No, whose text is the `about` of both rows.
+
 | Field | Meaning |
 |---|---|
-| `kind` | `section`, `action`, `toggle`, `number`, `choice`, `page` or `info` |
-| `value` | What it is set to, or the text of an `info`. A `page` only has one when its row shows a text, such as what is chosen there |
+| `kind` | `section`, `action`, `toggle`, `number`, `choice`, `color`, `page` or `info` |
+| `value` | What it is set to, or the text of an `info`. A `color` has `"#1E5BFF"`, or `"none"`. A `page` only has one when its row shows a text, such as what is chosen there |
+| `partial` | `true` on a `toggle` that stands for several others while only some of them are on. Its `value` is `false` then, and setting it turns all of them on or off. Left out otherwise |
 | `about` | The explanation under the menu, when there is one |
 | `available` | `false` when this version of the game does not have it. Left out otherwise |
-| `disabled` | `true` while the row is disabled in the menu, because another switch takes its place. Left out otherwise |
+| `disabled` | `true` while the row is disabled in the menu, because another switch takes its place. A request for it is refused with the reason. Left out otherwise |
+| `hidden` | `true` while the menu does not show the row, because the switch it belongs to is off. It can be used all the same. Left out otherwise |
+| `dot` | `true` while the row has a dot, which leads to something new, such as a newer version of the menu. Left out otherwise |
 | `decimals` | How many digits to show after the point |
 | `picture` | The name of its picture, such as `"0x1b9c4d02"`. Only on rows that have one |
 | `color` | The color that the row stands for now, such as `"#1E5BFF"`. Only on rows that have one |
@@ -96,7 +115,7 @@ features show up by themselves.
 | | For | Examples |
 |---|---|---|
 | **Direct requests** | Programs with their own screen | Open the menu on a page, set a value, press a row |
-| **Buttons** | A remote control for the menu on the TV | `up`, `down`, `left`, `right`, `cross`, `circle`, `square`, `triangle`, `l1`, `r1`, `r3` |
+| **Buttons** | A remote control for the menu on the TV | `up`, `down`, `left`, `right`, `cross`, `circle`, `square`, `triangle`, `l1`, `r1`, `l3`, `r3` |
 
 **Direct requests** do not depend on the layout. To get to another category, a program opens its page with
 `/v1/menu/open` and a path.
@@ -118,7 +137,7 @@ Server-Sent Events, a web standard.
 
 ```
 event: value
-data: {"path": "self_menu", "row": "god_mode", "label": "God mode", "value": true}
+data: {"path": "player", "row": "god_mode", "label": "God mode", "value": true}
 
 ```
 
@@ -160,19 +179,34 @@ A browser connects again by itself. Other programs have to do that themselves.
 ## Using a row
 
 ```json
-{"path": "self_menu", "row": "god_mode", "value": true}
+{"path": "player", "row": "god_mode", "value": true}
 {"x": -1200.5, "y": 700, "z": 30.25}
 ```
 
 - A number is brought into its range. A choice takes the number of its name, from 0.
+- A color is a text: `{"path": "lights", "row": "lamp", "value": "#1E5BFF"}`. `"none"` is for a row that can be without a
+  color, and is refused for the others. While the player picks a color for that row, the picker goes on from the new one.
 - The answer has the row as it is now, and what the menu told the player:
 
 ```json
 {"ok": true, "message": "", "row": {"id": "god_mode", "kind": "toggle", "label": "God mode", "value": true}}
 ```
 
-Some rows ask first, such as "Press again to clear this slot". The first press returns that text as `message`, and the
-program sends the press again when the user agrees.
+### A row that asks
+
+Some rows ask before they do something, such as one that deletes what is saved. Then a press does nothing yet, and the TV does not
+show the question either. The answer is the question, for the program to show to its user:
+
+```json
+{"ok": false, "error": "asks", "message": "Delete what is saved here? Beach house is gone for good."}
+```
+
+- **Yes:** send the same press again with `"yes": true`, such as `{"path": "places", "row": "slot_1", "yes": true}`.
+- **No:** send nothing. The menu does not wait for an answer.
+- A press with `"yes": true` never asks, so do not send it without having asked the user. Rows that do not ask ignore it.
+
+A question that is on the TV, as the player or the button `cross` used a row there, is a page like "Add to", with the rows
+`yes` and `no`. The buttons answer it.
 
 ## Quick access, wheel, hotkeys and pins
 
@@ -181,25 +215,29 @@ program sends the press again when the user agrees.
 ```json
 {
   "quick_access": [
-    {"path": "self_menu", "row": "god_mode", "kind": "toggle", "label": "God mode", "value": true}
+    {"path": "player", "row": "god_mode", "kind": "toggle", "label": "God mode", "value": true}
   ],
   "wheel": [
-    {"path": "self_menu", "row": "full_heal", "kind": "action", "label": "Full heal", "wheelPage": 1}
+    {"path": "player", "row": "full_heal", "kind": "action", "label": "Full heal", "wheelPage": 1}
   ],
   "hotkeys": [
-    {"button": "up", "path": "self_menu", "row": "full_heal", "kind": "action", "label": "Full heal"},
+    {"button": "up", "path": "player", "row": "full_heal", "kind": "action", "label": "Full heal"},
     {"button": "down"}
   ],
-  "pins": [{"path": "self_menu", "row": "old_row", "gone": true}]
+  "pins": [{"path": "player", "row": "old_row", "gone": true}]
 }
 ```
+
+`quick_access` only has the rows that the player added. What is on now and what was used last are on the page itself,
+`GET /v1/page?path=quick_access`, under headings of their own. They cannot be added to or removed from, and what a program
+sets or presses does not count as used.
 
 `path` and `row` work in every other request too. `gone` is `true` for a row that the menu no longer has.
 
 ```json
-{"list": "wheel", "path": "self_menu", "row": "god_mode", "place": 0}
-{"list": "wheel", "path": "self_menu", "row": "god_mode", "wheelPage": 2}
-{"list": "hotkeys", "path": "self_menu", "row": "god_mode", "button": "up"}
+{"list": "wheel", "path": "player", "row": "god_mode", "place": 0}
+{"list": "wheel", "path": "player", "row": "god_mode", "wheelPage": 2}
+{"list": "hotkeys", "path": "player", "row": "god_mode", "button": "up"}
 ```
 
 - `place` counts from 0. Without it, a new row comes last. With it, a row that is there already moves.
@@ -225,7 +263,9 @@ program sends the press again when the user agrees.
 | 404 | `picture_gone` | The game does not have this picture |
 | 409 | `not_in_game` | A loading screen, or no save loaded |
 | 409 | `not_now` | The menu is closed or does not use this button, or the player has the wheel open |
+| 409 | `asks` | The row [asks first](#a-row-that-asks). Nothing was done |
 | 409 | `not_available` | Not in this version of the game |
+| 409 | `disabled` | The row is disabled now, and `message` says why. Nothing was done |
 | 409 | `not_addable` | A slider for a hotkey or the wheel, or a row of a page with `changes` |
 | 409 | `full` | There is no room for more rows |
 | 503 | `busy` | Too many requests wait, or the game did not answer in time, such as in its pause menu |
@@ -243,8 +283,8 @@ a count does not matter.
 | Label | ID |
 |---|---|
 | God mode | `god_mode` |
-| Health & body | `health_body` |
-| Warn below (%, 0 = never) | `warn_below` |
+| Run & jump | `run_jump` |
+| Wet, wounded, on fire | `wet_wounded_on_fire` |
 | Spoilers (12) | `spoilers` |
 
 **A fixed one**, where the label is not enough:
@@ -256,6 +296,7 @@ a count does not matter.
 | Names in the player's language, such as cars and weapons | The English name, which the menu knows. "Pied-de-biche" is `crowbar` |
 
 - A `path` is the IDs of the rows that lead to a page, with `/` between them. The first page is not part of it.
+- The texts, too, are always the English ones of the code, whatever language the menu is in on the TV.
 - A row that moves to another page gets another path. A program then gets `page_gone` or `row_gone`.
 - A label without any letter or digit that can be used, such as a Japanese one, gets the number of its hash.
 

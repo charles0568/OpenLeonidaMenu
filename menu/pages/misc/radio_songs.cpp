@@ -35,7 +35,7 @@ class SongPlayer {
             stop();
         } else if (state_ != State::Nothing && frameNumber() - began_ > patience) {
             stop();
-            showHelp("This song cannot play now.");
+            showProblem("This song cannot play now.");
         }
     }
 
@@ -123,10 +123,10 @@ class SongRows {
 
     [[nodiscard]] List<const Item> items() {
         static constexpr Item none[] = {
-            Info("No songs", [](TextWriter &out) { out.append("known by the game"); }),
+            Info("No songs", [](TextWriter &out) { out.write("known by the game"); }),
         };
         for (int32_t i = 0; i < size_; i++) {
-            songRowItems[i] = Action(rows_[i].label, [](const Item &item) {
+            songRowItems[i] = Action(Name{rows_[i].label}, [](const Item &item) {
                                   player.play(item.context<Song>());
                               }).with(&rows_[i].song);
         }
@@ -257,11 +257,11 @@ Page allSongsPage = {.title = "Songs of all stations", .opened = openLetters};
 void skipSong() {
     const StationId station = stationNow();
     if (station == 0) {
-        showHelp("No radio is on.");
+        showProblem("No radio is on.");
         return;
     }
     if (!menu::natives::radioSkip.call<bool>(station, menu::natives::radioSongLeft.call<float>(station))) {
-        showHelp("This song cannot be skipped now.");
+        showProblem("This song cannot be skipped now.");
     }
 }
 

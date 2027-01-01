@@ -2,6 +2,7 @@
 
 #include "common/people.hpp"
 #include "teleport/teleport.hpp"
+#include "who/who.hpp"
 
 using namespace ol;
 
@@ -37,7 +38,7 @@ void walkToWaypoint() {
     const Player player = Player::current();
     if (!findWaypoint(destination)) {
         stop();
-        showHelp("Set a waypoint on the map first.");
+        showProblem("Set a waypoint on the map first.");
         return;
     }
     destination.z = player.position().z;
@@ -50,7 +51,7 @@ void changeWalk() {
         stop();
     } else if (Player::current().vehicle()) {
         stop();
-        showHelp("Get out of the vehicle first.");
+        showProblem("Get out of the vehicle first.");
     } else if (choice == walk::wander) {
         wander();
     } else {
@@ -75,15 +76,17 @@ void reset() {
     choice = walk::off;
 }
 
-constexpr Item items[] = {
-    Choice("Walk me to waypoint", choice, walk::names)
-        .onChange(changeWalk)
-        .needs(needs<natives::pedWalkTo, menu::natives::pedWander, natives::pedStopTasks, menu::addresses::waypoint>)
-        .about("Your character goes there alone; Wander just walks around"),
+constexpr Item walkToWaypointItems[] = {
+    who::forPlayer(
+        Choice("Walk me to waypoint", choice, walk::names)
+            .onChange(changeWalk)
+            .needs(
+                needs<natives::pedWalkTo, menu::natives::pedWander, natives::pedStopTasks, menu::addresses::waypoint>)
+            .about("Your character goes there without you; Wander just walks around")),
 };
 
 } // namespace
 
 const Feature playerActionsFeature = {.init = reset, .frame = frame};
 
-const Page playerActionsPage = {.title = "Player actions", .items = items};
+const Rows walkToWaypointRows = walkToWaypointItems;

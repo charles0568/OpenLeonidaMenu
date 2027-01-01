@@ -2,12 +2,14 @@
 #include "fake_entities.hpp"
 #include "fake_natives.hpp"
 #include "recorded.hpp"
+#include "rows.hpp"
 #include "settings/settings.hpp"
 #include "vehicle/car_weapons.hpp"
 #include "vehicle/carry.hpp"
 
 #include "ol/ol.hpp"
 
+#include <array>
 #include <cstring>
 
 /* What the player's vehicle carries, fires and shines. */
@@ -17,7 +19,7 @@ using namespace ol;
 namespace {
 
 using Attach = test::Recorded<menu::natives::entityAttach>;
-using Detach = test::Recorded<menu::natives::entityDetach>;
+using Detach = test::Recorded<natives::entityDetach>;
 using Attached = test::Recorded<menu::natives::entityAttached>;
 using SetVelocity = test::Recorded<natives::entitySetVelocity>;
 using Move = test::Recorded<natives::entityMove>;
@@ -68,7 +70,7 @@ void park(int32_t slot, const Vec3 &least, const Vec3 &most) {
     Cars::set(slot, placeField, fake::playerPosition);
 }
 
-void openPage(const char *page) {
+void openPage(const char *page = nullptr) {
     test::start();
     Attach::use();
     Detach::use();
@@ -107,8 +109,10 @@ void openPage(const char *page) {
     rayHits = false;
     target = {};
     test::openMenu();
-    CHECK(test::choose("Vehicle Menu"));
-    CHECK(test::choose(page));
+    CHECK(rows::choose("Vehicles"));
+    if (page) {
+        CHECK(rows::choose(page));
+    }
 }
 
 void press(uint32_t button, int32_t times) {
@@ -121,7 +125,7 @@ void fireFlare() {
     constexpr int32_t flare = 5;
     static int32_t waitFrames; /* the menu remembers when an earlier test fired */
     waitFrames += 30;
-    CHECK(test::select("Car weapons (hold R3)"));
+    CHECK(rows::select("Vehicle weapons"));
     press(buttons::padRight, flare);
     test::frames(waitFrames);
     test::frame(buttons::r3);
@@ -142,8 +146,8 @@ bool isNear(float value, float expected) {
 } // namespace
 
 TEST(carriesTheNearestCar) {
-    openPage("Extras");
-    CHECK(test::select("Carry nearest car"));
+    openPage();
+    CHECK(rows::select("Carry the nearest vehicle"));
     press(buttons::padRight, 1);
     test::frame();
     CHECK_EQUAL(Attach::count, 0);
@@ -172,9 +176,9 @@ TEST(carriesTheNearestCar) {
 }
 
 TEST(needsAVehicleToCarryACarOn) {
-    openPage("Extras");
+    openPage();
     isDriving = false;
-    CHECK(test::select("Carry nearest car"));
+    CHECK(rows::select("Carry the nearest vehicle"));
     press(buttons::padLeft, 1); /* the last one */
     test::frame();
     CHECK_EQUAL(Attach::count, 0);
@@ -184,7 +188,7 @@ TEST(needsAVehicleToCarryACarOn) {
 }
 
 TEST(dropsACarFromAnEarlierStart) {
-    openPage("Extras");
+    openPage();
     carry::reset();
     parent = Cars::handle(own);
     Attached::result = 1;
@@ -198,13 +202,13 @@ TEST(dropsACarFromAnEarlierStart) {
 TEST(holdsAFrozenVehicleInPlace) {
     static Vec3 place;
     place = fake::playerPosition;
-    openPage("Extras");
+    openPage();
     Move::use();
     Freeze::use();
     test::putRest(needs<natives::entitySpin, natives::entityVelocity>);
     test::put(
         natives::entityPosition, +[](NativeContext *context) { std::memcpy(context->result, &place, sizeof place); });
-    CHECK(test::choose("Freeze vehicle"));
+    CHECK(rows::choose("Freeze vehicle"));
     test::frame();
     CHECK_EQUAL(Freeze::args[2].u, 1);
     CHECK_EQUAL(Move::count, 0);
@@ -218,7 +222,7 @@ TEST(holdsAFrozenVehicleInPlace) {
     test::frame();
     CHECK_EQUAL(Move::count, 1);
 
-    CHECK(test::choose("Freeze vehicle"));
+    CHECK(rows::choose("Freeze vehicle"));
     test::frame();
     SetVelocity::count = 0;
     place.x += 0.1F;
@@ -229,8 +233,8 @@ TEST(holdsAFrozenVehicleInPlace) {
 
 TEST(firesAMachineGun) {
     constexpr int32_t weaponPlace = 6;
-    openPage("Extras");
-    CHECK(test::select("Car weapons (hold R3)"));
+    openPage();
+    CHECK(rows::select("Vehicle weapons"));
     press(buttons::padRight, 1);
     test::frame();
     CHECK_EQUAL(Bullet::count, 0);
@@ -248,7 +252,7 @@ TEST(firesAMachineGun) {
 
 TEST(burnsAFlareOnTheGround) {
     constexpr int32_t enoughFrames = 400;
-    openPage("Extras");
+    openPage();
     fireFlare();
     CHECK(Light::count > 0);
     rayHits = true;
@@ -265,7 +269,7 @@ TEST(burnsAFlareOnTheGround) {
 }
 
 TEST(setsFireToWhatAFlareHits) {
-    openPage("Extras");
+    openPage();
     fireFlare();
     rayHits = true;
     target = Cars::entity(other);
@@ -278,8 +282,8 @@ TEST(setsFireToWhatAFlareHits) {
 }
 
 TEST(dropsBombsFromHighUpOnly) {
-    openPage("Extras");
-    CHECK(test::select("Car weapons (hold R3)"));
+    openPage();
+    CHECK(rows::select("Vehicle weapons"));
     press(buttons::padLeft, 1); /* the last one */
     rayHits = true;
     test::frame(buttons::r3);
@@ -294,18 +298,18 @@ TEST(dropsBombsFromHighUpOnly) {
 
 TEST(shinesInEveryColour) {
     constexpr int32_t sides = 4;
-    constexpr int32_t red = 2;
-    openPage("Vehicle Controls");
-    CHECK(test::select("Rainbow neon"));
+    const auto shade = [] { return std::array{Light::args[2].u, Light::args[3].u, Light::args[4].u}; };
+    openPage("Doors, lights & seats");
+    CHECK(rows::select("Rainbow neon"));
     test::frame();
     CHECK_EQUAL(Light::count, 0);
     press(buttons::padLeft, 1); /* fast */
     const int32_t before = Light::count;
     test::frame();
     CHECK_EQUAL(Light::count, before + sides);
-    const uint64_t shade = Light::args[red].u;
+    const auto first = shade();
     test::frames(5);
-    CHECK(Light::args[red].u != shade);
+    CHECK(shade() != first);
     press(buttons::padRight, 1);
     const int32_t after = Light::count;
     test::frame();
@@ -316,10 +320,10 @@ TEST(leavesTheLightSwitchToThePlayer) {
     using Lights = test::Recorded<menu::natives::vehicleSetLights>;
     using FullBeam = test::Recorded<menu::natives::vehicleSetFullBeam>;
     constexpr int32_t state = 2; /* after the two parts of the vehicle */
-    openPage("Vehicle Controls");
+    openPage("Doors, lights & seats");
     Lights::use();
     FullBeam::use();
-    CHECK(test::select("Lights"));
+    CHECK(rows::select("Lights"));
     press(buttons::padRight, 3);
     test::frame();
     CHECK_EQUAL(Lights::args[state].i, 2);
@@ -338,10 +342,10 @@ TEST(leavesTheLightSwitchToThePlayer) {
 TEST(disablingAllModsGivesTheLightsBack) {
     using Lights = test::Recorded<menu::natives::vehicleSetLights>;
     constexpr int32_t state = 2; /* after the two parts of the vehicle */
-    openPage("Vehicle Controls");
+    openPage("Doors, lights & seats");
     Lights::use();
     test::Recorded<menu::natives::vehicleSetFullBeam>::use();
-    CHECK(test::select("Lights"));
+    CHECK(rows::select("Lights"));
     press(buttons::padRight, 1);
     test::frame();
     CHECK_EQUAL(Lights::args[state].i, 1);
@@ -351,8 +355,8 @@ TEST(disablingAllModsGivesTheLightsBack) {
 }
 
 TEST(letsGoOfTheCarThatThePlayerGetsIn) {
-    openPage("Extras");
-    CHECK(test::select("Carry nearest car"));
+    openPage();
+    CHECK(rows::select("Carry the nearest vehicle"));
     press(buttons::padRight, 1);
     test::frame();
     CHECK_EQUAL(SetVelocity::args[0].u, Cars::handle(other).lo);
@@ -364,8 +368,8 @@ TEST(letsGoOfTheCarThatThePlayerGetsIn) {
 }
 
 TEST(neverAttachesACarToItself) {
-    openPage("Extras");
-    CHECK(test::select("Carry nearest car"));
+    openPage();
+    CHECK(rows::select("Carry the nearest vehicle"));
     press(buttons::padRight, 2); /* on the roof */
     test::frame();
     CHECK_EQUAL(Attach::count, 1);
@@ -379,12 +383,12 @@ TEST(neverAttachesACarToItself) {
 }
 
 TEST(doesNotCarryTheCarThatHoldsThePlayers) {
-    openPage("Extras");
+    openPage();
     test::put(
         menu::natives::entityAttached,
         +[](NativeContext *context) { context->result[0].u = context->args[0].u == Cars::handle(own).lo ? 1 : 0; });
     parent = Cars::handle(other);
-    CHECK(test::select("Carry nearest car"));
+    CHECK(rows::select("Carry the nearest vehicle"));
     press(buttons::padRight, 2); /* on the roof */
     test::frames(2);
     CHECK_EQUAL(Attach::count, 0);

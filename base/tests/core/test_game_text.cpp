@@ -1,7 +1,9 @@
 #include "check.hpp"
+#include "fake_languages.hpp"
 #include "fake_texts.hpp"
 #include "game.hpp"
 
+#include "core/language.hpp"
 #include "ol/ol.hpp"
 
 using namespace ol;
@@ -25,16 +27,18 @@ TEST(findsTheGamesTexts) {
     CHECK_EQUAL(nameOf(buffalo), "Buffalo (2007)");
 }
 
-TEST(usesTheNameThatTheTranslationsKnow) {
-    test::startWithoutHud();
+/* The sections of a language have the English name, which the game may write in another way. */
+TEST(usesTheNameThatALanguageWithNamesKnows) {
+    test::start();
     FakeTexts texts;
     const VehicleInfo &buffalo = *infoOf(VehicleModel::Buffalo07);
     texts.groups[FakeTexts::groupOf(buffalo.textKey)].put(5, buffalo.textKey, texts.plain);
-    constexpr Translation nothing;
-    useTranslation(&nothing);
-    CHECK_EQUAL(nameOf(buffalo), "'07 Buffalo");
-    useTranslation(nullptr);
     CHECK_EQUAL(nameOf(buffalo), "Buffalo (2007)");
+    test::FakeLanguages languages(
+        {{.file = "spanish", .name = "Español", .texts = {{"'{1} Buffalo", "Búfalo del '{1}", "names"}}}});
+    copyText(chosenLanguage, "spanish");
+    languages.wait();
+    CHECK_EQUAL(nameOf(buffalo), "'07 Buffalo");
 }
 
 TEST(looksInTheNextGroupAfterAFullOne) {
@@ -116,4 +120,49 @@ TEST(findsTheNameOfAVehiclePart) {
     CHECK(nameOf(VehiclePart{.id = 1, .slot = PartSlot::Engine, .item = 5}) == nullptr);
     CHECK(nameOf(VehiclePart{.id = 1, .slot = PartSlot::Engine, .item = 6}) == nullptr);
     CHECK(nameOf(VehiclePart{}) == nullptr);
+}
+
+TEST(addsATextThatTheGameDoesNotHave) {
+    test::startWithoutHud();
+    FakeTexts texts;
+    const uint32_t known = texts.add("One");
+    char name[] = "Jazz";
+    AddedText added;
+    added.show(TextFile(), crowbar, name);
+    CHECK(gameText(crowbar) == nullptr);
+    added.show(TextFile::with(known), crowbar, name);
+    CHECK_EQUAL(gameText(crowbar), "Jazz");
+    CHECK_EQUAL(gameText(known), "One");
+    name[0] = 'F';
+    CHECK_EQUAL(gameText(crowbar), "Fazz");
+
+    /* The game loads its texts again. */
+    texts.groups[FakeTexts::groupOf(crowbar)].clear();
+    texts.groups[FakeTexts::groupOf(known)].put(1, known, texts.added.back());
+    CHECK(gameText(crowbar) == nullptr);
+    added.show(TextFile::with(known), crowbar, name);
+    CHECK_EQUAL(gameText(crowbar), "Fazz");
+    added.undo();
+    CHECK(gameText(crowbar) == nullptr);
+    added.undo();
+
+    /* One of the game stays as it is. */
+    added.show(TextFile::with(known), known, name);
+    CHECK_EQUAL(gameText(known), "One");
+    added.undo();
+    CHECK_EQUAL(gameText(known), "One");
+}
+
+TEST(addsATextBehindAFullGroup) {
+    test::startWithoutHud();
+    FakeTexts texts;
+    const int32_t first = FakeTexts::groupOf(crowbar);
+    for (int32_t i = 0; i < 16; i++) {
+        texts.groups[first].put(i, crowbar + 0x100U + static_cast<uint32_t>(i), texts.plain);
+    }
+    AddedText added;
+    added.show(TextFile::with(crowbar + 0x100U), crowbar, "Jazz");
+    CHECK_EQUAL(gameText(crowbar), "Jazz");
+    added.undo();
+    CHECK(gameText(crowbar) == nullptr);
 }

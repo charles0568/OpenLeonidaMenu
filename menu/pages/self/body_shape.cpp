@@ -1,9 +1,8 @@
 #include "self/body_shape.hpp"
 
 #include "common/parts.hpp"
+#include "common/saved_list.hpp"
 #include "common/shapes.hpp"
-#include "common/slot_changes.hpp"
-#include "common/slot_names.hpp"
 #include "self/body_sliders.hpp"
 #include "self/model.hpp"
 
@@ -238,7 +237,7 @@ class BodyChanger {
         player_ = Player::current();
         list_ = isPlayerCharacter() ? PartList::open() : PartList();
         if (!list_) {
-            showHelp("The game cannot change the body now.");
+            showProblem("The game cannot change the body now.");
             return;
         }
         list_.copyWorn(player_);
@@ -252,7 +251,7 @@ class BodyChanger {
         isLoading_ = static_cast<bool>(body_);
         if (!isLoading_) {
             list_.close();
-            showHelp("The game does not have this body.");
+            showProblem("The game does not have this body.");
         }
     }
 
@@ -274,7 +273,7 @@ class BodyChanger {
             } else if (frameNumber() - loadStart_ < loadFrames) {
                 return;
             } else {
-                showHelp("The body did not load. Try again.");
+                showProblem("The body did not load. Try again.");
             }
         }
         list_.close();
@@ -388,27 +387,6 @@ class SavedBody {
     uint32_t numbers_[size + 1] = {};
 };
 
-constexpr IntRange savedRange = {.min = 1, .max = 10, .step = 1, .initial = 1};
-
-int32_t savedNumber;
-SavedBody savedBodies[savedRange.max];
-SlotName bodyNames[count(savedBodies)];
-
-SavedBody &chosenBody() {
-    return savedBodies[savedNumber - 1];
-}
-
-void writeSavedBody(TextWriter &out) {
-    constexpr const char *owners[characterCount] = {"For women", "For men"};
-    const SavedBody &body = chosenBody();
-    const char *const name = bodyNames[savedNumber - 1];
-    if (body.isEmpty()) {
-        out.append("Empty");
-    } else {
-        out.append(*name != '\0' ? name : owners[body.character()]);
-    }
-}
-
 /* Reads the body again, as the page may not have been opened. Returns false when the game does not tell. */
 bool canReadBody() {
     if (!changer.isBusy()) {
@@ -419,48 +397,59 @@ bool canReadBody() {
             return true;
         }
     }
-    showHelp("The game cannot change the body now.");
+    showProblem("The game cannot change the body now.");
     return false;
 }
 
-SlotChanges changes;
+SavedBody savedBodies[10];
 
-void saveBody() {
-    if (canReadBody() && changes.canSave(chosenBody().isEmpty(), savedNumber)) {
-        chosenBody().save(playerCharacter());
-        showHelp("Body saved.");
-    }
-}
-
-void clearBody() {
-    if (changes.canClear(chosenBody().isEmpty(), savedNumber)) {
-        chosenBody().clear();
-        bodyNames[savedNumber - 1][0] = '\0';
-        showHelp("The slot is empty now.");
-    }
-}
-
-void useSavedBody() {
-    const SavedBody &body = chosenBody();
-    if (body.isEmpty()) {
-        showHelp("This slot is empty.");
-    } else if (body.character() != playerCharacter()) {
-        showHelp("This body does not fit this character.");
+void useBody(int32_t slot) {
+    const SavedBody &body = savedBodies[slot];
+    if (body.character() != playerCharacter()) {
+        showProblem("This body does not fit this character.");
     } else if (canReadBody()) {
         body.use();
     }
 }
 
-const Setting settings[] = {
-    {"body_slot", savedNumber, savedRange}, {"body1", savedBodies[0].numbers()},  {"body2", savedBodies[1].numbers()},
-    {"body3", savedBodies[2].numbers()},    {"body4", savedBodies[3].numbers()},  {"body5", savedBodies[4].numbers()},
-    {"body6", savedBodies[5].numbers()},    {"body7", savedBodies[6].numbers()},  {"body8", savedBodies[7].numbers()},
-    {"body9", savedBodies[8].numbers()},    {"body10", savedBodies[9].numbers()}, {"body_name1", bodyNames[0]},
-    {"body_name2", bodyNames[1]},           {"body_name3", bodyNames[2]},         {"body_name4", bodyNames[3]},
-    {"body_name5", bodyNames[4]},           {"body_name6", bodyNames[5]},         {"body_name7", bodyNames[6]},
-    {"body_name8", bodyNames[7]},           {"body_name9", bodyNames[8]},         {"body_name10", bodyNames[9]},
+void writeBody(TextWriter &out, int32_t slot) {
+    constexpr const char *labels[characterCount] = {"Body {1} (for women)", "Body {1} (for men)"};
+    out.write(labels[savedBodies[slot].character()], slot + 1);
+}
+
+constexpr const OffsetId *bodyNeeds = needs<outfitNeeds, partListNeeds, shapeNeeds>;
+
+constinit SavedList<count(savedBodies)> bodies({
+    .useName = "Use it",
+    .saveName = "Save the body I have now",
+    .saveAbout = "Using it again also brings back what is lost after a restart of the game",
+    .use = useBody,
+    .save = [](int32_t slot) { savedBodies[slot].save(playerCharacter()); },
+    .clear = [](int32_t slot) { savedBodies[slot].clear(); },
+    .isEmpty = [](int32_t slot) { return savedBodies[slot].isEmpty(); },
+    .canSave = canReadBody,
+    .write = writeBody,
+    .useNeeds = bodyNeeds,
+    .saveNeeds = bodyNeeds,
+});
+
+constexpr Page savedBodiesPage = {
+    .title = "Saved bodies",
+    .items = bodies.rows(),
+    .opened = [](const Page & /*page*/) { bodies.open(); },
+    .hasFixedRows = true,
 };
-static_assert(count(settings) == (count(savedBodies) * 2) + 1, "two settings for each body");
+
+const Setting settings[] = {
+    {"body1", savedBodies[0].numbers()},  {"body2", savedBodies[1].numbers()}, {"body3", savedBodies[2].numbers()},
+    {"body4", savedBodies[3].numbers()},  {"body5", savedBodies[4].numbers()}, {"body6", savedBodies[5].numbers()},
+    {"body7", savedBodies[6].numbers()},  {"body8", savedBodies[7].numbers()}, {"body9", savedBodies[8].numbers()},
+    {"body10", savedBodies[9].numbers()}, {"body_name1", bodies.name(0)},      {"body_name2", bodies.name(1)},
+    {"body_name3", bodies.name(2)},       {"body_name4", bodies.name(3)},      {"body_name5", bodies.name(4)},
+    {"body_name6", bodies.name(5)},       {"body_name7", bodies.name(6)},      {"body_name8", bodies.name(7)},
+    {"body_name9", bodies.name(8)},       {"body_name10", bodies.name(9)},
+};
+static_assert(count(settings) == count(savedBodies) * 2, "two settings for each body");
 
 /* --- The page -------------------------------------------------------------------------------- */
 
@@ -489,7 +478,7 @@ constexpr Item part(const char *label, BodyPart which) {
 }
 
 constexpr Item slider(const char *label, int32_t &value, const IntRange &range) {
-    return lost(Number(label, value, range).needs(needs<shapeNeeds>));
+    return lost(Number(label, value, range, "%").needs(needs<shapeNeeds>));
 }
 
 void showControls();
@@ -502,35 +491,26 @@ constexpr Item controlsItem =
         .icon(icons::dumbbell)
         .onChange(showControls)
         .about("The rows of Classic can stay in your save, Fine sliders last until a restart");
-constexpr Item resetItem = Action("Reset body", resetBody).icon(icons::hanger).needs(partNeeds);
+constexpr Item resetItem = Action("Reset body", resetBody)
+                               .icon(icons::hanger)
+                               .needs(partNeeds)
+                               .about("Every row of this page goes back to normal");
 constexpr Item savedItem = saved(Info("Kept in your save", nullptr).about("Rows with this mark stay in your save"));
 constexpr Item lostItem =
     lost(Info("Until game restart", nullptr).about("Rows with this mark are normal again after a restart of the game"));
 
-constexpr const OffsetId *bodyNeeds = needs<outfitNeeds, partListNeeds, shapeNeeds>;
-
-constexpr Item savedSection = Section("Saved bodies");
-constexpr Item slotItem =
-    Number("Slot", savedNumber, savedRange).about("10 places for bodies, kept in the settings of the menu");
-constexpr Item inSlotItem = Info("In this slot", writeSavedBody);
-constexpr Item saveItem =
-    Action("Save current body here", saveBody).needs(bodyNeeds).about("Asks before it replaces another body");
-constexpr Item useItem = Action("Use saved body", useSavedBody)
-                             .needs(bodyNeeds)
-                             .about("Also brings back what is lost after a restart of the game");
-constexpr Item nameItem = Action("Name this slot", [] { typeSlotName(bodyNames[savedNumber - 1]); })
-                              .needs(needs<typingNeeds>)
-                              .about("The slot shows this name as long as there is a body in it");
-constexpr Item clearItem = Action("Clear this slot", clearBody);
+constexpr Item savedBodiesItem =
+    Submenu("Saved bodies", savedBodiesPage).about("Up to 10 bodies, kept in the settings of the menu");
 
 constexpr Item partItems[] = {
     controlsItem,
+    savedBodiesItem,
     resetItem,
     savedItem,
     lostItem,
     Section("Whole body"),
-    part("Build", BodyPart::Build).about("A muscle or body fat rating in the Stats Menu goes before this one"),
-    slider("Body size (%)", bodyNow.size, sizeRange),
+    part("Build", BodyPart::Build).about("A muscle or body fat rating under Story & progress goes before this one"),
+    slider("Body size", bodyNow.size, sizeRange).about("Makes the whole body bigger"),
     part("Body fat", BodyPart::BodyFat),
     part("Muscle", BodyPart::Muscle),
     part("Muscle look", BodyPart::MuscleLook),
@@ -538,7 +518,7 @@ constexpr Item partItems[] = {
     part("Chest fat", BodyPart::ChestFat),
     part("Chest muscle", BodyPart::ChestMuscle),
     part("Breast size", BodyPart::BreastSize),
-    part("Breast cosmetic volume", BodyPart::BreastVolume),
+    part("Breast volume", BodyPart::BreastVolume),
     part("Breast lift", BodyPart::BreastLift),
     part("Breast spacing", BodyPart::BreastSpacing),
     part("Chest height", BodyPart::ChestHeight),
@@ -547,7 +527,7 @@ constexpr Item partItems[] = {
     part("Belly fat", BodyPart::BellyFat),
     part("Belly muscle", BodyPart::BellyMuscle),
     part("Belly roundness", BodyPart::BellyRoundness),
-    part("Belly shape (extra)", BodyPart::BellyShape),
+    part("Belly shape", BodyPart::BellyShape),
     part("Love handles fat", BodyPart::LoveHandlesFat),
     part("Love handles muscle", BodyPart::LoveHandlesMuscle),
     Section("Hips & butt"),
@@ -570,7 +550,7 @@ constexpr Item partItems[] = {
     part("Upper arm muscle", BodyPart::UpperArmMuscle),
     slider("Biceps", bodyNow[BodySlider::Biceps], muscleRange),
     slider("Triceps", bodyNow[BodySlider::Triceps], muscleRange),
-    part("Arm muscle (extra)", BodyPart::ArmMuscle),
+    part("Arm muscle", BodyPart::ArmMuscle),
     part("Forearm fat", BodyPart::ForearmFat),
     part("Forearm muscle", BodyPart::ForearmMuscle),
     Section("Back & neck"),
@@ -578,72 +558,59 @@ constexpr Item partItems[] = {
     part("Back muscle", BodyPart::BackMuscle),
     part("Neck fat", BodyPart::NeckFat),
     part("Neck muscle", BodyPart::NeckMuscle),
-    savedSection,
-    slotItem,
-    inSlotItem,
-    saveItem,
-    useItem,
-    nameItem,
-    clearItem,
 };
 
 constexpr Item sliderItems[] = {
     controlsItem,
+    savedBodiesItem,
     resetItem,
     lostItem,
     Section("Whole body"),
-    slider("Body fat (%)", bodyNow.fat, allFatRange),
-    slider("Body muscle (%)", bodyNow.muscle, allMuscleRange),
-    slider("Body size (%)", bodyNow.size, sizeRange),
+    slider("Body fat", bodyNow.fat, allFatRange),
+    slider("Body muscle", bodyNow.muscle, allMuscleRange),
+    slider("Body size", bodyNow.size, sizeRange).about("Makes the whole body bigger"),
     Section("Chest"),
-    slider("Chest fat (%)", bodyNow[BodySlider::ChestFat], fatRange),
-    slider("Chest muscle (%)", bodyNow[BodySlider::ChestMuscle], muscleRange),
-    slider("Breast size (%)", bodyNow[BodySlider::BreastSize], fatRange),
-    slider("Breast height (%)", bodyNow[BodySlider::BreastHeight], fatRange),
-    slider("Breast spacing (%)", bodyNow[BodySlider::BreastSpacing], fatRange),
-    slider("Breast roundness (%)", bodyNow[BodySlider::BreastRoundness], fatRange),
-    slider("Cleavage (%)", bodyNow[BodySlider::Cleavage], fatRange),
-    slider("Chest height (%)", bodyNow[BodySlider::ChestHeight], fatRange),
+    slider("Chest fat", bodyNow[BodySlider::ChestFat], fatRange),
+    slider("Chest muscle", bodyNow[BodySlider::ChestMuscle], muscleRange),
+    slider("Breast size", bodyNow[BodySlider::BreastSize], fatRange),
+    slider("Breast height", bodyNow[BodySlider::BreastHeight], fatRange),
+    slider("Breast spacing", bodyNow[BodySlider::BreastSpacing], fatRange),
+    slider("Breast roundness", bodyNow[BodySlider::BreastRoundness], fatRange),
+    slider("Cleavage", bodyNow[BodySlider::Cleavage], fatRange),
+    slider("Chest height", bodyNow[BodySlider::ChestHeight], fatRange),
     Section("Belly & waist"),
-    slider("Belly fat (%)", bodyNow[BodySlider::BellyFat], fatRange),
-    slider("Belly muscle (%)", bodyNow[BodySlider::BellyMuscle], muscleRange),
-    slider("Belly roundness (%)", bodyNow[BodySlider::BellyRoundness], muscleRange),
-    slider("Love handles (%)", bodyNow[BodySlider::LoveHandles], fatRange),
-    slider("Love handles muscle (%)", bodyNow[BodySlider::LoveHandlesMuscle], muscleRange),
+    slider("Belly fat", bodyNow[BodySlider::BellyFat], fatRange),
+    slider("Belly muscle", bodyNow[BodySlider::BellyMuscle], muscleRange),
+    slider("Belly roundness", bodyNow[BodySlider::BellyRoundness], muscleRange),
+    slider("Love handles", bodyNow[BodySlider::LoveHandles], fatRange),
+    slider("Love handles muscle", bodyNow[BodySlider::LoveHandlesMuscle], muscleRange),
     Section("Hips & butt"),
-    slider("Hip fat (%)", bodyNow[BodySlider::HipFat], fatRange),
-    slider("Hip muscle (%)", bodyNow[BodySlider::HipMuscle], muscleRange),
-    slider("Hip width (%)", bodyNow[BodySlider::HipWidth], muscleRange),
-    slider("Hip height (%)", bodyNow[BodySlider::HipHeight], fatRange),
-    slider("Butt fat (%)", bodyNow[BodySlider::ButtFat], fatRange),
-    slider("Butt muscle (%)", bodyNow[BodySlider::ButtMuscle], muscleRange),
-    slider("Butt size (%)", bodyNow[BodySlider::ButtSize], muscleRange),
+    slider("Hip fat", bodyNow[BodySlider::HipFat], fatRange),
+    slider("Hip muscle", bodyNow[BodySlider::HipMuscle], muscleRange),
+    slider("Hip width", bodyNow[BodySlider::HipWidth], muscleRange),
+    slider("Hip height", bodyNow[BodySlider::HipHeight], fatRange),
+    slider("Butt fat", bodyNow[BodySlider::ButtFat], fatRange),
+    slider("Butt muscle", bodyNow[BodySlider::ButtMuscle], muscleRange),
+    slider("Butt size", bodyNow[BodySlider::ButtSize], muscleRange),
     Section("Legs"),
-    slider("Thigh fat (%)", bodyNow[BodySlider::ThighFat], fatRange),
-    slider("Thigh muscle (%)", bodyNow[BodySlider::ThighMuscle], muscleRange),
-    slider("Calf fat (%)", bodyNow[BodySlider::CalfFat], fatRange),
-    slider("Calf muscle (%)", bodyNow[BodySlider::CalfMuscle], muscleRange),
+    slider("Thigh fat", bodyNow[BodySlider::ThighFat], fatRange),
+    slider("Thigh muscle", bodyNow[BodySlider::ThighMuscle], muscleRange),
+    slider("Calf fat", bodyNow[BodySlider::CalfFat], fatRange),
+    slider("Calf muscle", bodyNow[BodySlider::CalfMuscle], muscleRange),
     Section("Arms & shoulders"),
-    slider("Shoulder fat (%)", bodyNow[BodySlider::ShoulderFat], fatRange),
-    slider("Shoulder muscle (%)", bodyNow[BodySlider::ShoulderMuscle], muscleRange),
-    slider("Upper arm fat (%)", bodyNow[BodySlider::UpperArmFat], fatRange),
-    slider("Upper arm muscle (%)", bodyNow[BodySlider::UpperArmMuscle], muscleRange),
-    slider("Biceps (%)", bodyNow[BodySlider::Biceps], muscleRange),
-    slider("Triceps (%)", bodyNow[BodySlider::Triceps], muscleRange),
-    slider("Forearm fat (%)", bodyNow[BodySlider::ForearmFat], fatRange),
-    slider("Forearm muscle (%)", bodyNow[BodySlider::ForearmMuscle], muscleRange),
+    slider("Shoulder fat", bodyNow[BodySlider::ShoulderFat], fatRange),
+    slider("Shoulder muscle", bodyNow[BodySlider::ShoulderMuscle], muscleRange),
+    slider("Upper arm fat", bodyNow[BodySlider::UpperArmFat], fatRange),
+    slider("Upper arm muscle", bodyNow[BodySlider::UpperArmMuscle], muscleRange),
+    slider("Biceps", bodyNow[BodySlider::Biceps], muscleRange),
+    slider("Triceps", bodyNow[BodySlider::Triceps], muscleRange),
+    slider("Forearm fat", bodyNow[BodySlider::ForearmFat], fatRange),
+    slider("Forearm muscle", bodyNow[BodySlider::ForearmMuscle], muscleRange),
     Section("Back & neck"),
-    slider("Back fat (%)", bodyNow[BodySlider::BackFat], fatRange),
-    slider("Back muscle (%)", bodyNow[BodySlider::BackMuscle], muscleRange),
-    slider("Neck fat (%)", bodyNow[BodySlider::NeckFat], fatRange),
-    slider("Neck muscle (%)", bodyNow[BodySlider::NeckMuscle], muscleRange),
-    savedSection,
-    slotItem,
-    inSlotItem,
-    saveItem,
-    useItem,
-    nameItem,
-    clearItem,
+    slider("Back fat", bodyNow[BodySlider::BackFat], fatRange),
+    slider("Back muscle", bodyNow[BodySlider::BackMuscle], muscleRange),
+    slider("Neck fat", bodyNow[BodySlider::NeckFat], fatRange),
+    slider("Neck muscle", bodyNow[BodySlider::NeckMuscle], muscleRange),
 };
 
 void showControls() {

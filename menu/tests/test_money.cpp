@@ -3,6 +3,7 @@
 #include "core/spawn_abi.hpp"
 #include "fake_entities.hpp"
 #include "recorded.hpp"
+#include "rows.hpp"
 
 #include "ol/ol.hpp"
 
@@ -63,12 +64,12 @@ void openStats() {
     test::put(values::bankReward, 2);
     test::putRest(needs<Player::moneyNeeds>);
     test::openMenu();
-    CHECK(test::choose("Stats Menu"));
+    CHECK(rows::choose("Story & progress"));
 }
 
 /* Chooses the amount that many steps after the first, and starts over with that one. */
 void addMoney(const char *row, int32_t steps, int32_t frames) {
-    CHECK(test::select(row));
+    CHECK(rows::select(row));
     for (int32_t i = 0; i < steps; i++) {
         test::press(buttons::padRight);
     }
@@ -90,7 +91,7 @@ TEST(addsLargeAmountsInParts) {
 
 TEST(stopsAtAFullBank) {
     openStats();
-    addMoney("Add bank", 4, 1000);
+    addMoney("Add to the bank", 4, 1000);
     CHECK_EQUAL(bank, 2'000'000);
 }
 
@@ -103,12 +104,12 @@ TEST(stopsWhenTheGameRefuses) {
 
 TEST(givesBackWhatWasSpent) {
     openStats();
-    CHECK(test::choose("Lock cash"));
+    CHECK(rows::choose("Lock cash"));
     test::frames(70);
     cash = 120;
     test::frames(130);
     CHECK_EQUAL(cash, 500);
-    CHECK(test::choose("Lock cash"));
+    CHECK(rows::choose("Lock cash"));
     cash = 0;
     test::frames(130);
     CHECK_EQUAL(cash, 0);
@@ -209,7 +210,7 @@ TEST(dropsNoBagIntoAWall) {
     openStatsWithBags();
     hasRoom = false;
     addMoney("Drop a bag of cash", 1, 10);
-    CHECK(test::game.help.find("no room") != std::string::npos);
+    CHECK(test::game.message.find("no room") != std::string::npos);
     bagPlace = fake::playerPosition;
     test::frames(60);
     CHECK_EQUAL(cash, 500);

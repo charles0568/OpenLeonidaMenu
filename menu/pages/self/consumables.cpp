@@ -6,6 +6,8 @@ using namespace ol;
 
 namespace {
 
+/* The names here are the same in every language. */
+
 /* The game's own name of an item is also the key of its text. */
 constexpr CatalogEntry item(const char *english, const char *name) {
     return {.name = english, .id = textKeyOf(name)};
@@ -84,7 +86,6 @@ constexpr CatalogEntry medical[] = {
     item("Energy Bar", "consumable_pocket_health_bar_001"),
     item("Vitality Manifestick", "consumable_pocket_manifestick_001"),
     item("Pure Manifestick", "consumable_pocket_manifestick_002"),
-    {.name = "Body Armor", .id = 0xa4d3299c},
 };
 
 constexpr CatalogEntry other[] = {
@@ -102,7 +103,7 @@ constexpr CatalogEntry other[] = {
 constexpr CatalogGroup groups[] = {
     {.name = "Food", .entries = food},
     {.name = "Drinks", .entries = drinks},
-    {.name = "Medical & armor", .entries = medical},
+    {.name = "Medical", .entries = medical},
     {.name = "Other", .entries = other},
 };
 
@@ -118,7 +119,7 @@ constexpr const char *placeNames[] = {"In my inventory", "On the ground", nullpt
 constexpr int32_t onGround = 1;
 
 constexpr Item options[] = {
-    Number("Amount", amount, amountRange),
+    Number("Amount", amount, amountRange).about("How many you get each time"),
     Choice("Put it", place, placeNames)
         .needs(needs<laidItemNeeds>)
         .about("On the ground: walk over it to pick it up, if you have room for it"),
@@ -130,7 +131,11 @@ void give(const CatalogEntry &entry) {
         return;
     }
     const bool isGiven = Player::current().inventory().giveItem(static_cast<ItemId>(entry.id), amount);
-    showHelp(isGiven ? "It is in your inventory." : "The game did not accept it.");
+    if (isGiven) {
+        showHelp("It is in your inventory.");
+    } else {
+        showProblem("The game did not accept it.");
+    }
 }
 
 void openGroups(const Page & /*page*/) {
@@ -139,6 +144,7 @@ void openGroups(const Page & /*page*/) {
         .groups = groups,
         .choose = give,
         .needs = needs<Inventory::itemNeeds>,
+        .areNames = true,
         .gameNameOf = gameNameOf,
     };
     consumables.open(consumablesPage);
@@ -165,4 +171,4 @@ const List<const CatalogEntry> drinkItems = drinks;
 
 const Feature consumablesFeature = {.settings = settings, .init = laidItems::reset, .frame = laidItems::update};
 
-Page consumablesPage = {.title = "Consumables Menu", .opened = openGroups, .keepsRows = true};
+Page consumablesPage = {.title = "Food, drinks and medicine", .opened = openGroups, .keepsRows = true};

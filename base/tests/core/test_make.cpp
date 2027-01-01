@@ -2,6 +2,7 @@
 #include "core/outfit_abi.hpp"
 #include "core/spawn_abi.hpp"
 #include "fake_entities.hpp"
+#include "fake_script.hpp"
 #include "recorded.hpp"
 
 #include "ol/ol.hpp"
@@ -162,6 +163,24 @@ void start() {
 
 } // namespace
 
+TEST(knowsAModelThatIsNotLoaded) {
+    const uint32_t info = 1;
+    uintptr_t infos[modelPlace + 1] = {};
+    infos[modelPlace] = reinterpret_cast<uintptr_t>(&info);
+    struct {
+        const uintptr_t *start;
+        uint32_t stride = sizeof(uintptr_t);
+        uint32_t room = modelPlace + 1;
+    } list = {.start = infos};
+    start();
+    CHECK_EQUAL(modelInfo(model), 0U); /* this game version is unknown */
+    test::put(addresses::modelList, &list);
+    CHECK_EQUAL(modelInfo(model), reinterpret_cast<uintptr_t>(&info));
+    CHECK_EQUAL(modelInfo(model + 1), 0U);
+    list.room = modelPlace;
+    CHECK_EQUAL(modelInfo(model), 0U);
+}
+
 TEST(makesAPersonOnceEverythingIsLoaded) {
     const PersonRequest request = {.model = model, .position = {1.0F, 2.0F, 3.0F}, .forward = {0.0F, 1.0F, 0.0F}};
     start();
@@ -242,6 +261,7 @@ void vehicleReady(const Vehicle &vehicle, VehicleResult result) {
 /* One of the same model is already there. */
 void startWithVehicle() {
     start();
+    fake::MainScript::use();
     Keep::use();
     OnGround::use();
     Entities::use(EntityKind::Vehicle);
@@ -395,4 +415,18 @@ TEST(anEffectGoesOnUntilItIsNotWanted) {
     CHECK_EQUAL(Loop::args[0].u, 11);
     loop.update(nullptr, entity, 1.0F, 0);
     CHECK_EQUAL(Stop::args[0].u, 5);
+
+    /* Another color of the player's own does not start it again. */
+    using Paint = test::Recorded<natives::particleColor>;
+    constexpr int32_t enough = 6;
+    Paint::use();
+    loop.update(&smoke, entity, 1.0F, 1, 0xFF0000);
+    const int32_t starts = Loop::count;
+    for (int32_t i = 0; i < enough; i++) {
+        test::frame();
+        loop.update(&smoke, entity, 1.0F, 1, 0x0000FF);
+    }
+    CHECK_EQUAL(Loop::count, starts);
+    CHECK_EQUAL(Paint::args[1].f, 0.0F);
+    CHECK_EQUAL(Paint::args[3].f, 1.0F);
 }

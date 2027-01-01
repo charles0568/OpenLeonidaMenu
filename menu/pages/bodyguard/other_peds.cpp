@@ -12,7 +12,7 @@ using namespace ol;
 
 namespace {
 
-constexpr const char *modelNames[] = {"Gangs", "Police", "Pedestrians", "Dogs", nullptr};
+constexpr const char *modelNames[] = {"Gangs", "Police", "Passers-by", "Dogs", nullptr};
 constexpr int32_t modelGroups[] = {peopleGroup::gangs, peopleGroup::police, peopleGroup::men};
 constexpr int32_t dogs = count(modelGroups);
 static_assert(count(modelNames) == dogs + 2, "one name for each group, and the dogs");
@@ -54,7 +54,7 @@ void prepareFighter(const Person &person, PersonGroup group, int32_t accuracy) {
 void attackerAppeared(const Person &person) {
     if (!person) {
         wanted = 0;
-        showHelp("The attacker did not load. Try again.");
+        showProblem("The attacker did not load. Try again.");
         return;
     }
     addAttacker(person);
@@ -63,7 +63,7 @@ void attackerAppeared(const Person &person) {
 
 void sentryAppeared(const Person &person) {
     if (!person) {
-        showHelp("The sentry did not load. Try again.");
+        showProblem("The sentry did not load. Try again.");
         return;
     }
     sentries.add(person);
@@ -76,7 +76,7 @@ void petAppeared(const Person &animal) {
         setGroup(animal, PersonGroup::Player);
         makeBrave(animal);
     } else {
-        showHelp("Your pet did not load. Try again.");
+        showProblem("Your pet did not load. Try again.");
     }
 }
 
@@ -118,7 +118,7 @@ bool removeAttackers() {
 
 void deleteAttackers() {
     if (!removeAttackers()) {
-        showHelp("There are no attackers.");
+        showProblem("There are no attackers.");
     }
 }
 
@@ -190,22 +190,13 @@ constexpr Setting settings[] = {
 constexpr const OffsetId *fighterNeeds = needs<personNeeds, fightNeeds, natives::pedAccuracy>;
 constexpr const OffsetId *removeNeeds = needs<Entity::removeNeeds>;
 
-constexpr Item items[] = {
-    Section("Attackers"),
-    Choice("Model", model, modelNames),
-    Number("Count", amount, amountRange),
-    Action("Spawn attackers", [] { wanted = amount; }).needs(fighterNeeds),
-    Action("Attackers in a parked car", [] { attackVehicle.sendCar(); })
-        .needs(needs<AttackVehicle::carNeeds>)
-        .about("Two of them take a parked car near you"),
-    Action("Attackers in a helicopter", [] { attackVehicle.sendHelicopter(); })
-        .needs(needs<AttackVehicle::helicopterNeeds>)
-        .about("A pilot and gunners who fly after you"),
-    Action("Sentry here", [] { spawnAhead(nextModel(), sentryAppeared); })
-        .needs(fighterNeeds)
-        .about("Somebody on your side who stays here and fights"),
-    Action("Delete attackers", deleteAttackers).needs(removeNeeds),
-    Section("Pet"),
+constexpr Item spawnedPedItems[] = {
+    Action("Remove everybody I added", deleteAll)
+        .needs(removeNeeds)
+        .about("Attackers, sentries and your pet; not your bodyguards"),
+};
+
+constexpr Item petItems[] = {
     Choice("Pet", pet, petNames)
         .onConfirm(spawnPet)
         .needs(needs<personNeeds, formationNeeds, fightNeeds>)
@@ -213,8 +204,28 @@ constexpr Item items[] = {
     Toggle("Pet fights for me", petFights)
         .needs(needs<fightNeeds>)
         .about("It attacks the same people as your bodyguards do"),
-    Section("Clean up"),
-    Action("Delete spawned peds", deleteAll).needs(removeNeeds).about("Attackers, sentries and your pet"),
+};
+
+constexpr Item enemyItems[] = {
+    Choice("Who they are", model, modelNames).about("For attackers and sentries"),
+    Number("How many", amount, amountRange).about("How many attackers come on foot"),
+    Action("Attackers on foot", [] { wanted = amount; })
+        .foundBy("spawn")
+        .needs(fighterNeeds)
+        .about("They come from 12 to 20 m away and attack you"),
+    Action("Attackers in a parked vehicle", [] { attackVehicle.sendCar(); })
+        .needs(needs<AttackVehicle::carNeeds>)
+        .about("Two of them take a parked vehicle near you"),
+    Action("Attackers in a helicopter", [] { attackVehicle.sendHelicopter(); })
+        .needs(needs<AttackVehicle::helicopterNeeds>)
+        .about("A pilot and gunners who fly after you"),
+    Action("Put a sentry here", [] { spawnAhead(nextModel(), sentryAppeared); })
+        .needs(fighterNeeds)
+        .about("Somebody on your side who stays here and fights"),
+    Action("Remove attackers", deleteAttackers)
+        .foundBy("delete")
+        .needs(removeNeeds)
+        .about("Also those in a vehicle or a helicopter"),
 };
 
 } // namespace
@@ -240,4 +251,6 @@ const Feature otherPedsFeature = {
         },
 };
 
-const Page otherPedsPage = {.title = "Other peds", .items = items};
+const Rows spawnedPedRows = spawnedPedItems;
+const Rows petRows = petItems;
+const Rows enemyRows = enemyItems;

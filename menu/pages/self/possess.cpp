@@ -42,10 +42,6 @@ Person nearestOnFoot(const Player &player, Wanted wanted, float within) {
     return nearest;
 }
 
-void keep(const Person &person) {
-    natives::entityKeep.call(person, true, 0);
-}
-
 bool become(const Person &person) {
     return menu::natives::playerBecome.call<bool>(0, person, 0, 0, 0);
 }
@@ -101,10 +97,10 @@ Abandoned abandoned;
 
 bool moveInto(const Person &person) {
     const Player before = Player::current();
-    keep(before);
-    keep(person);
+    before.keep();
+    person.keep();
     if (!become(person)) {
-        showHelp("You cannot possess them.");
+        showProblem("You cannot possess them.");
         return false;
     }
     if (isInMadeBody) {
@@ -127,7 +123,7 @@ void possess() {
     if (nearest) {
         moveInto(nearest);
     } else {
-        showHelp("There is nobody on foot close enough.");
+        showProblem("There is nobody on foot close enough.");
     }
 }
 
@@ -137,7 +133,7 @@ void possessAnimal() {
     if (nearest) {
         moveInto(nearest);
     } else {
-        showHelp("There is no animal within 50 m.");
+        showProblem("There is no animal within 50 m.");
     }
 }
 
@@ -212,7 +208,7 @@ void goBack() {
     const bool isCancelled = cancelBody();
     const char *const reason = isPlayingAsWhole() ? reasonToStay() : nullptr;
     if (reason) {
-        showHelp(reason);
+        showProblem(reason);
     } else if (isInAnotherBody()) {
         returnToOwnBody();
     } else {
@@ -228,13 +224,13 @@ void bodyAppeared(const Person &person) {
         return;
     }
     if (!person) {
-        showHelp("It did not load. Try again.");
+        showProblem("It did not load. Try again.");
         return;
     }
     const char *const reason = reasonToStay();
     if (reason || Player::current() != wanting) {
         person.remove();
-        showHelp(reason ? reason : "You are somebody else now. Choose again.");
+        showProblem(reason ? reason : "You are somebody else now. Choose again.");
         return;
     }
     if (beforeBecoming) {
@@ -363,7 +359,7 @@ void cloned(const Person &person) {
     if (person) {
         clones.add(person);
     } else {
-        showHelp("Your clone did not load. Try again.");
+        showProblem("Your clone did not load. Try again.");
     }
 }
 
@@ -376,12 +372,6 @@ void clone() {
         .forward = player.forward(),
     };
     requestPerson(request, cloned);
-}
-
-void deleteClones() {
-    if (!clones.removeAll()) {
-        showHelp("There are no clones.");
-    }
 }
 
 /* --- The page -------------------------------------------------------------------------------- */
@@ -428,29 +418,32 @@ constexpr Setting settings[] = {
 
 constexpr const OffsetId *possessNeeds = needs<menu::natives::playerBecome, natives::entityKeep, nearbyNeeds>;
 
-constexpr Item items[] = {
-    Section("Possess"),
-    Number("Possess radius (m)", radius, radiusRange).about("How far away the person may be"),
-    Action("Possess nearest ped", possess)
+constexpr Item cloneMyselfItems[] = {
+    Action("Somebody like me", clone)
+        .foundBy("clone yourself")
+        .needs(needs<personNeeds>)
+        .about("Puts another of your character beside you, maybe in other clothes"),
+};
+
+constexpr Item possessItems[] = {
+    Number("Possess range", radius, radiusRange, " m").about("How far away the person may be"),
+    Action("Possess the nearest person", possess)
+        .foundBy("ped become")
         .needs(possessNeeds)
-        .about("You become the nearest person on foot; your own body stays where it is"),
-    Action("Become the nearest animal", possessAnimal)
+        .about("You become whoever is nearest on foot; your own body stays where it is"),
+    Action("Possess the nearest animal", possessAnimal)
+        .foundBy("become")
         .needs(needs<menu::natives::playerBecome, natives::entityKeep, nearbyNeeds, values::archetypeSpecies>)
-        .about("Takes over the nearest animal within 50 m"),
+        .about("You become the nearest animal within 50 m"),
     Action("Return to my character", goBack)
         .needs(possessNeeds)
         .about("If your body is gone, load your save to get it back"),
     Toggle("Hold Square to possess", holdSquare)
         .needs(possessNeeds)
         .about("Hold it for one second to become the nearest person or animal"),
-    Toggle("Attack with R2 as an animal", attacksAsAnimal)
+    Toggle("Attack as an animal", attacksAsAnimal)
         .needs(needs<AnimalAttack::needs>)
         .about("Hold R2 to run at whoever is in front of you and bite them"),
-    Section("Clone"),
-    Action("Clone yourself", clone)
-        .needs(needs<personNeeds>)
-        .about("Puts somebody with your model beside you, maybe in other clothes"),
-    Action("Delete clones", deleteClones).needs(needs<Entity::removeNeeds>),
 };
 
 } // namespace
@@ -476,7 +469,7 @@ const char *reasonToStay() {
 
 bool returnToOwnBody() {
     if (!own) {
-        showHelp("Your body is gone. Load your save to get it back.");
+        showProblem("Your body is gone. Load your save to get it back.");
         return false;
     }
     if (areKnown(needs<Person::reviveNeeds>)) {
@@ -484,7 +477,7 @@ bool returnToOwnBody() {
     }
     bringOwnBody();
     if (!become(own)) {
-        showHelp("You cannot go back now. Try again.");
+        showProblem("You cannot go back now. Try again.");
         return false;
     }
     if (areKnown(needs<Freeing::needs>)) {
@@ -499,11 +492,17 @@ bool returnToOwnBody() {
     return true;
 }
 
+void replaceOwnBody(const Person &person) {
+    if (isInAnotherBody()) {
+        own = person;
+    }
+}
+
 bool playAsWhole(uint64_t model, void (*before)()) {
     constexpr float distance = 2.0F; /* metres */
     const Player player = Player::current();
     if (const char *const reason = reasonToStay()) {
-        showHelp(reason);
+        showProblem(reason);
         return false;
     }
     const Vec3 forward = player.forward().horizontal();
@@ -513,7 +512,7 @@ bool playAsWhole(uint64_t model, void (*before)()) {
         .forward = forward,
     };
     if (!requestPerson(request, bodyAppeared)) {
-        showHelp("Wait for the last one to appear.");
+        showProblem("Wait for the last one to appear.");
         return false;
     }
     beforeBecoming = before;
@@ -538,6 +537,10 @@ bool cancelBody() {
 
 constexpr Events events = {.playEnded = [] { cancelBody(); }};
 
+bool deleteCloneOfMyself() {
+    return clones.removeAll();
+}
+
 const Feature possessFeature = {
     .settings = settings,
     .init = reset,
@@ -546,4 +549,5 @@ const Feature possessFeature = {
     .stop = [] { return !leftBody.handle(); }, /* the page for the models brings the player back */
 };
 
-const Page possessPage = {.title = "Possess and clone", .items = items};
+const Rows cloneMyselfRows = cloneMyselfItems;
+const Rows possessRows = possessItems;

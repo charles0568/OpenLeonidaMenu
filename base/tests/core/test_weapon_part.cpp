@@ -2,6 +2,7 @@
 
 #include "check.hpp"
 #include "fake_gun.hpp"
+#include "fake_magazines.hpp"
 
 /* The parts of guns, and how they are changed. */
 
@@ -148,4 +149,14 @@ TEST(saysWhenAGunCannotBeChanged) {
     CHECK(!other.takeOff(rail));
     CHECK_EQUAL(other.fittingParts(room).size(), 0);
     CHECK_EQUAL(other.parts(room).size(), 0);
+}
+
+TEST(knowsHowManyRoundsAMagazineHolds) {
+    test::startWithoutHud();
+    CHECK_EQUAL(roundsIn({.id = Sight}), 0); /* without the table */
+    const test::FakeMagazines magazines({{.id = Sight}, {.id = Brake, .rounds = 17}, {.id = Skin, .rounds = 33}});
+    CHECK_EQUAL(roundsIn({.id = Brake}), 17);
+    CHECK_EQUAL(roundsIn({.id = Skin}), 33);
+    CHECK_EQUAL(roundsIn({.id = Sight}), 0);
+    CHECK_EQUAL(roundsIn({.id = Scope}), 0);
 }

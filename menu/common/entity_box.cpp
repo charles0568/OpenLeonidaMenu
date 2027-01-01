@@ -51,11 +51,10 @@ bool findVehicle(const Entity &vehicle, ScreenBox &box) {
 }
 
 bool findPerson(const Entity &person, ScreenBox &box) {
-    constexpr float toHead = 0.9F; /* metres from the middle */
     constexpr float toFeet = 1.0F;
     constexpr float width = 0.45F; /* of the height */
     const Vec3 place = objectPosition(person.object());
-    if (!box.include(place + Vec3{.z = toHead}) || !box.include(place - Vec3{.z = toFeet})) {
+    if (!box.include(place + Vec3{.z = topOfHead}) || !box.include(place - Vec3{.z = toFeet})) {
         return false;
     }
     const float half = (box.bottom - box.top) * width * 0.5F * stageHeight / stageWidth;
@@ -82,19 +81,6 @@ bool findObject(const Entity &object, ScreenBox &box) {
     return static_cast<bool>(bounds);
 }
 
-/* A small box in its middle, for one that is too near to see all of it. */
-bool findMiddle(const Entity &object, ScreenBox &box) {
-    constexpr float half = 30.0F; /* on the stage */
-    if (!box.include(objectPosition(object.object()))) {
-        return false;
-    }
-    box.left -= half / stageWidth;
-    box.right += half / stageWidth;
-    box.top -= half / stageHeight;
-    box.bottom += half / stageHeight;
-    return true;
-}
-
 } // namespace
 
 Vec3 upOf(const Entity &entity) {
@@ -107,6 +93,15 @@ Vec3 upOf(const Entity &entity) {
     };
 }
 
+bool isWithin(const Entity &entity, const Margin &margin, const Vec3 &place) {
+    const Bounds bounds = propBounds(entity);
+    const Vec3 way = place - objectPosition(entity.object());
+    const auto isBetween = [](float at, float least, float most) { return at > least && at < most; };
+    return bounds && isBetween(way.dot(entity.right()), bounds.min.x - margin.aside, bounds.max.x + margin.aside) &&
+           isBetween(way.dot(entity.forward()), bounds.min.y - margin.aside, bounds.max.y + margin.aside) &&
+           isBetween(way.dot(upOf(entity)), bounds.min.z - margin.aside, bounds.max.z + margin.above);
+}
+
 bool findBox(const Entity &entity, ScreenBox &box) {
     switch (entity.kind()) {
     case EntityKind::Vehicle:
@@ -116,12 +111,4 @@ bool findBox(const Entity &entity, ScreenBox &box) {
     default:
         return findObject(entity, box);
     }
-}
-
-bool findOnScreen(const Entity &entity, ScreenBox &box) {
-    if (findBox(entity, box)) {
-        return true;
-    }
-    box = {};
-    return findMiddle(entity, box);
 }

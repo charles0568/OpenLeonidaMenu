@@ -69,7 +69,8 @@ template <int32_t size> class FakeEntities {
         *out = handle(static_cast<int32_t>((object - reinterpret_cast<uintptr_t>(objects_)) / objectSize));
     }
 
-    alignas(8) static inline uint8_t objects_[size][objectSize];
+    /* The game keeps flags in the lowest four bits of some pointers to them. */
+    alignas(16) static inline uint8_t objects_[size][objectSize];
     static inline uint32_t flags_[size];
     static inline const Pool pool_ = {
         .items = objects_, .stride = objectSize, .count = size, .unknown = {}, .flags = flags_};

@@ -1,0 +1,64 @@
+# Daylight: a light menu for a day at the beach.
+# What is not here is as in Dusk Compact, which shows everything that a theme can say.
+
+[colors]
+dark = "#FFFAF2"
+bar = "#FFDDC4"
+bar_text = "#F4F6F8"
+light = "#1C2838"
+soft = "#A8301F"
+icons = "#C23A28"
+headings = "#8C4A2A"
+heading_lines = "#E58A5E"
+accent = "#D2402E"
+accent_text = "#101010"
+quiet = "#7F776D"
+faint = "#B2ABA2"
+track = "#DBD5CC"
+
+highlight = "#B42C5C"
+highlight_text = "#FFFFFF"
+highlight_soft = "#FFFFFF"
+highlight_accent = "#FFFFFF"
+highlight_quiet = "#E4B5C5"
+highlight_faint = "#D07E9B"
+highlight_track = "#C15279"
+
+[fonts]
+titles = "condensed"
+texts = "condensed"
+
+[menu]
+opacity = 96
+corner_radius = 14
+
+[menu.border]
+color = "heading_lines"
+
+[menu.lines]
+color = "heading_lines"
+
+[header]
+height = 190
+
+[row.selected]
+background = ["#D2402E", "highlight"]
+corner_radius = 0
+margin = 0
+
+[row.selected.edge]
+show = true
+color = "accent"
+
+[button_hints]
+background = "light"
+
+[explanation]
+background = "light"
+text = "bar_text"
+
+[message]
+background = "#FFC94D"
+
+[wheel.selected]
+background = ["#D2402E", "highlight"]

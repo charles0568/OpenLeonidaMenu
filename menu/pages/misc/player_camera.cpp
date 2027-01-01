@@ -1,4 +1,6 @@
+#include "common/lowest_is.hpp"
 #include "misc/crash_camera.hpp"
+#include "misc/idle_camera.hpp"
 #include "misc/misc.hpp"
 
 using namespace ol;
@@ -107,7 +109,16 @@ class CameraHook {
         constexpr float narrowest = 1.0F;
         constexpr float widest = 130.0F;
         const auto percent = static_cast<float>(__atomic_load_n(&percent_, __ATOMIC_ACQUIRE));
-        view.fieldOfView = clamp(view.fieldOfView * percent / 100.0F, narrowest, widest);
+        const float change = ((percent / 100.0F) - 1.0F) * shareWithoutScope(view.fieldOfView);
+        view.fieldOfView = clamp(view.fieldOfView * (1.0F + change), narrowest, widest);
+    }
+
+    /* 0 while the player looks through a scope, which the game only shows in a narrow view, and 1 for all other views.
+     * In between while the gun goes up. */
+    static float shareWithoutScope(float degrees) {
+        constexpr float scope = 20.0F;
+        constexpr float aimedRifle = 35.0F;
+        return clamp((degrees - scope) / (aimedRifle - scope), 0.0F, 1.0F);
     }
 
     static void move(GameView &view) {
@@ -175,11 +186,12 @@ constexpr auto hookNeeds =
 constexpr const OffsetId *firstPersonNeeds =
     needs<menu::natives::firstPersonOn, menu::natives::firstPersonSet, menu::natives::gameCameraShown>;
 
-constexpr Item items[] = {
+constexpr Item myViewItems[] = {
     Number("Field of view", fieldOfView, fieldRange, "%")
+        .shows(percentOfNormal)
         .needs(needs<hookNeeds>)
-        .about("More shows you more of what is around you; 100 % is normal"),
-    Action("Reset field of view", [] { fieldOfView = normalFieldOfView; }),
+        .about("More shows you more of what is around you; 100% is normal"),
+    Action("Reset field of view", [] { fieldOfView = normalFieldOfView; }).about("Back to 100%"),
     Choice("Driving camera", drivingView, drivingViewNames)
         .needs(needs<hookNeeds, menu::natives::firstPersonOn, natives::pedVehicle>)
         .about("Where the camera is while you drive"),
@@ -189,13 +201,16 @@ constexpr Item items[] = {
     Toggle("First person in vehicles", firstPersonInVehicles)
         .needs(firstPersonNeeds)
         .about("The game may leave it, but this brings it back"),
-    Toggle("No slow-motion camera in crashes", noCrashCamera)
+    Toggle("No slow motion camera in crashes", noCrashCamera)
         .needs(crashCameraNeeds)
-        .about("The camera stays behind your car in a hard crash"),
+        .about("The camera stays behind your vehicle in a hard crash"),
+    Toggle("No idle camera", noIdleCamera)
+        .needs(idleCameraNeeds)
+        .about("The camera stays behind you when you do nothing for a while"),
 };
 
 } // namespace
 
 const Feature playerCameraFeature = {.settings = settings, .frame = frame};
 
-const Page playerCameraPage = {.title = "Player Camera", .items = items};
+const Rows myViewRows = myViewItems;

@@ -1,5 +1,7 @@
 #include "misc/misc.hpp"
 
+#include "common/police_sight.hpp"
+
 using namespace ol;
 
 namespace {
@@ -75,6 +77,24 @@ bool showPolice;
 int32_t degreeUnit;
 FrameMeter meter;
 
+/* The lines stand below each other, beside the minimap. */
+class Column {
+  public:
+    /* The place of the next line. */
+    TextBox next(float height) {
+        constexpr float left = 688.0F;
+        constexpr float width = 760.0F;
+        const TextBox box = {.x = left, .y = bottom_, .width = width, .height = height};
+        bottom_ += height;
+        return box;
+    }
+
+  private:
+    float bottom_ = 1752.0F; /* at first the top of the minimap */
+};
+
+constexpr float lineHeight = 50.0F;
+
 uint32_t colorOf(int32_t rate) {
     if (rate == 0) {
         return unknown;
@@ -145,8 +165,7 @@ void writePercent(TextWriter &out, int32_t percent) {
     out.append(percent, " %");
 }
 
-void drawSensor(Sensor &sensor, const char *name, void (*write)(TextWriter &out, int32_t value), float y) {
-    const TextBox box = {.x = 688.0F, .y = y, .width = 420.0F, .height = 50.0F};
+void drawSensor(Sensor &sensor, const char *name, void (*write)(TextWriter &out, int32_t value), Column &column) {
     sensor.update();
     char number[16];
     TextWriter out(number);
@@ -159,63 +178,59 @@ void drawSensor(Sensor &sensor, const char *name, void (*write)(TextWriter &out,
         {.text = name, .size = 26, .color = 0xD2D2D2},
         {.text = number, .size = 32, .color = sensor.color()},
     };
-    showOverlayText(box, spans);
+    showOverlayText(column.next(lineHeight), spans);
 }
 
-/* Above the frame rate. */
-void drawSensors() {
-    if (showFan) {
-        drawSensor(fan, "FAN  ", writePercent, 1600.0F);
-    }
+void drawSensors(Column &column) {
     if (showCpu) {
-        drawSensor(cpu, "CPU  ", writeDegrees, 1650.0F);
+        drawSensor(cpu, shownText("CPU  "), writeDegrees, column);
     }
     if (showChip) {
-        drawSensor(chip, "GPU  ", writeDegrees, 1700.0F);
+        drawSensor(chip, shownText("GPU  "), writeDegrees, column);
+    }
+    if (showFan) {
+        drawSensor(fan, shownText("FAN  "), writePercent, column);
     }
 }
 
 /* --- Police ----------------------------------------------------------------------------------- */
 
-/* Above the sensors. */
-void drawPolice() {
-    constexpr TextBox box = {.x = 688.0F, .y = 1550.0F, .width = 760.0F, .height = 50.0F};
-    constexpr float lostSight = 0.5F; /* seconds; shorter gaps come and go during a chase */
+void drawPolice(Column &column) {
+    constexpr float lostSight = 0.5F; /* seconds; 0 when they have not seen the player yet */
     const Player player = Player::current();
     if (!showPolice || !player) {
         return;
     }
     const int32_t stars = player.wantedLevel();
-    char status[48];
-    TextWriter out(status);
+    char status[96];
+    ShownWriter out(status);
     uint32_t color = good;
-    if (stars == 0 && !menu::natives::policeActive.call<bool>(player, 0, 1)) {
-        out.append("Calm");
+    if (stars == 0) {
+        out.write("Calm");
     } else {
-        if (stars > 0) {
-            out.append(stars, stars == 1 ? " star, " : " stars, ");
-        }
+        out.write(stars == 1 ? "{1} star" : "{1} stars", stars).append(", ");
         const auto hidden = menu::natives::policeHiddenTime.call<float>(player, 0, 1);
-        if (hidden > lostSight) {
-            out.append("searching for you, ", static_cast<int32_t>(hidden), " s");
-            color = fair;
-        } else {
-            out.append("chasing you");
+        color = fair;
+        if (isSeenByPolice(player)) {
+            out.write("chasing you");
             color = poor;
+        } else if (hidden > lostSight) {
+            out.write("searching for you, {1} s", static_cast<int32_t>(hidden));
+        } else {
+            out.write("on their way");
         }
     }
     const TextSpan spans[] = {
-        {.text = "POLICE  ", .size = 26, .color = 0xD2D2D2},
+        {.text = shownText("POLICE  "), .size = 26, .color = 0xD2D2D2},
         {.text = status, .size = 32, .color = color},
     };
-    showOverlayText(box, spans);
+    showOverlayText(column.next(lineHeight), spans);
 }
 
 /* --- Frame rate ------------------------------------------------------------------------------ */
 
-void drawRate() {
-    /* To the right of the minimap. */
-    constexpr TextBox box = {.x = 688.0F, .y = 1752.0F, .width = 420.0F, .height = 68.0F};
+void drawRate(Column &column) {
+    constexpr float height = 68.0F;
     if (!showRate && !showFrameTime) {
         return;
     }
@@ -239,7 +254,7 @@ void drawRate() {
         {.text = number, .size = 46, .color = colorOf(rate)},
         {.text = unit, .size = 26, .color = 0xD2D2D2},
     };
-    showOverlayText(box, spans);
+    showOverlayText(column.next(height), spans);
 }
 
 constexpr Setting settings[] = {
@@ -252,18 +267,20 @@ constexpr Setting settings[] = {
     {"temperature_unit", degreeUnit, degreeNames, 0},
 };
 
-constexpr auto policeNeeds = needs<natives::wantedLevel, menu::natives::policeActive, menu::natives::policeHiddenTime>;
+constexpr auto policeNeeds = needs<policeSightNeeds, menu::natives::policeHiddenTime>;
 
 constexpr Item items[] = {
     Toggle("FPS", showRate).about("How many pictures the game shows in each second"),
-    Toggle("Frame time (ms)", showFrameTime).about("How long the game needs for one picture"),
-    Toggle("CPU temperature", showCpu),
-    Toggle("GPU temperature (whole chip)", showChip),
-    Toggle("Fan speed", showFan),
+    Toggle("Frame time", showFrameTime).about("How many milliseconds the game needs for one picture"),
+    Toggle("CPU temperature", showCpu).about("How warm the processor of the console is"),
+    Toggle("GPU temperature", showChip).about("How warm the whole chip is that has the graphics in it"),
+    Toggle("Fan speed", showFan).about("How fast the fan of the console turns"),
     Toggle("Police status", showPolice)
         .needs(policeNeeds)
         .about("Tells you if the police chase you or search for you, and for how long"),
-    Choice("Temperature unit", degreeUnit, degreeNames),
+    Choice("Temperature unit", degreeUnit, degreeNames)
+        .partOf([] { return showCpu || showChip; })
+        .about("For the temperatures on the screen"),
 };
 
 } // namespace
@@ -274,12 +291,13 @@ const Feature overlayFeature = {
     .background = [] { meter.addFrame(); },
     .frame =
         [] {
+            Column column;
+            drawRate(column);
             if (areKnown(policeNeeds)) {
-                drawPolice();
+                drawPolice(column);
             }
-            drawSensors();
-            drawRate();
+            drawSensors(column);
         },
 };
 
-const Page overlayPage = {.title = "Overlay Menu", .items = items};
+const Page overlayPage = {.title = "Numbers on the screen", .items = items};

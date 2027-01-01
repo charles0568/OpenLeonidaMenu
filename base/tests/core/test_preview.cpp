@@ -3,6 +3,7 @@
 #include "fake_natives.hpp"
 #include "fake_pictures.hpp"
 #include "game.hpp"
+#include "menu.hpp"
 
 #include "core/panel.hpp"
 #include "core/preview.hpp"
@@ -26,7 +27,7 @@ uint64_t lastDrawn() {
 }
 
 Box pictureBox() {
-    return Card(config.theme, Panel(config.theme, 5)).picture;
+    return Card(config.theme, Panel(config.theme, 5), pictureFacts().barCount).picture;
 }
 
 /* A frame in which the game emptied the list after the tick. */
@@ -62,6 +63,43 @@ TEST(drawsAPictureOnceItIsLoaded) {
     CHECK_EQUAL(args[4].f, box.width / stageWidth);
 }
 
+TEST(aPictureMayHaveBarsUnderIt) {
+    test::onFacts = [](PictureFacts &out) {
+        out.addBar("Top speed", "250 km/h", 0.5F);
+        out.addBar("Grip", "100", 7.0F);
+        TextWriter(out.caption).append("Super cars");
+    };
+    openPictures();
+    fake::loadedTextures.insert(carA);
+    test::frame();
+    CHECK(test::shows(">Top speed<"));
+    CHECK(test::shows(">250 km/h<"));
+    CHECK(test::shows(">Super cars<"));
+    CHECK_EQUAL(pictureFacts().barCount, 2);
+    CHECK_EQUAL(pictureFacts().bars[1].fill, 1.0F);
+    const Box box = pictureBox();
+    CHECK_EQUAL(fake::drawTextureCalls.back().args[3].f, (box.y + (box.height / 2.0F)) / stageHeight);
+
+    test::select("No car");
+    CHECK(!test::shows(">Super cars<"));
+
+    test::select("Car A");
+    test::onFacts = nullptr;
+    test::frame();
+    CHECK(isPreviewVisible());
+    CHECK_EQUAL(pictureFacts().barCount, 0);
+    CHECK(!test::shows(">Super cars<"));
+}
+
+TEST(thereIsRoomForOnlySomeBars) {
+    PictureFacts facts;
+    for (int32_t i = 0; i <= PictureFacts::mostBars; i++) {
+        facts.addBar("Bar", "", -1.0F);
+    }
+    CHECK_EQUAL(facts.barCount, PictureFacts::mostBars);
+    CHECK_EQUAL(facts.bars[0].fill, 0.0F);
+}
+
 TEST(aSquarePictureKeepsItsShape) {
     openPictures();
     test::select("Car B");
@@ -95,6 +133,7 @@ TEST(putsBackAPictureThatTheGameDropped) {
     CHECK_EQUAL(frameWithoutTick().drawings[0][0], carA);
 
     test::press(test::openCombo);
+    test::frames(2); /* it fades out with the menu */
     CHECK_EQUAL(frameWithoutTick().count, 0);
 }
 

@@ -2,6 +2,7 @@
 
 #include "common/game_lists.hpp"
 #include "weapon/carried.hpp"
+#include "weapon/weapon_card.hpp"
 
 using namespace ol;
 
@@ -16,15 +17,20 @@ class WeaponGiver {
         isForGround_ = true;
     }
 
-    void start(List<const Weapon> weapons) {
+    /* The ones to keep are not put away to make room. */
+    void start(List<const Weapon> weapons, List<const Weapon> keep = {}) {
         reset();
+        kept_.clear();
+        for (const Weapon weapon : keep) {
+            kept_.add(weapon);
+        }
         for (const Weapon weapon : weapons) {
             queue_.add(weapon);
         }
     }
 
-    void start(const WeaponVariant &variant) {
-        start({&variant.weapon, 1});
+    void start(const WeaponVariant &variant, List<const Weapon> keep) {
+        start({&variant.weapon, 1}, keep);
         variant_ = variant;
     }
 
@@ -68,6 +74,8 @@ class WeaponGiver {
         finish();
     }
 
+    [[nodiscard]] bool isBusy() const { return expected_ != Weapon::None || !queue_.isEmpty(); }
+
   private:
     static Inventory inventory() { return Player::current().inventory(); }
 
@@ -81,7 +89,7 @@ class WeaponGiver {
         }
         if (inventory().hasWeapon(expected_)) {
             if (isForGround_) {
-                showHelp("You carry this one already. Drop it first.");
+                showProblem("You carry this one already. Drop it first.");
                 finish();
             } else {
                 replaceOwn();
@@ -116,7 +124,7 @@ class WeaponGiver {
             showHelp("It lies on the ground.");
             finish();
         } else if (waited > waitFrames) {
-            showHelp("You cannot drop it here, so you keep it.");
+            showProblem("You cannot drop it here, so you keep it.");
             finish();
         } else if (waited > 0 && waited % retryFrames == 0 && inventory().currentWeapon() == expected_) {
             menu::natives::pedDropWeapon.call(player, true, 0, 0, 0);
@@ -132,7 +140,7 @@ class WeaponGiver {
     }
 
     void fail() {
-        showHelp("The game did not accept this weapon.");
+        showProblem("The game did not accept this weapon.");
         finish();
     }
 
@@ -160,7 +168,7 @@ class WeaponGiver {
         const Weapon held = inventory().currentWeapon();
         const CarriedWeapon *best = nullptr;
         for (const CarriedWeapon &weapon : carried) {
-            if (roomOf(weapon.weapon) != room) {
+            if (roomOf(weapon.weapon) != room || kept_.has(weapon.weapon)) {
                 continue;
             }
             const bool isBetter = !best || (weapon.isOwned != best->isOwned ? best->isOwned : best->weapon == held);
@@ -172,6 +180,7 @@ class WeaponGiver {
     }
 
     FixedList<Weapon, 64> queue_;
+    FixedList<Weapon, 64> kept_;
     Weapon expected_ = Weapon::None; /* the one to take in the hands once it arrives */
     WeaponVariant variant_;          /* or none for an ordinary one */
     uint32_t askedAt_ = 0;
@@ -182,26 +191,51 @@ class WeaponGiver {
 };
 
 WeaponGiver giver;
+LastUsed lastWeapons;
+
+constexpr Setting settings[] = {
+    {"last_weapons", lastWeapons.numbers()},
+};
 
 bool asPickup;
 constexpr Item pickupItem = Toggle("Put it on the ground", asPickup)
                                 .needs(needs<menu::natives::pedDropWeapon>)
                                 .about("The weapon you choose falls on the ground; on foot only");
 
+constexpr Item specialItems[] = {
+    Submenu("Special weapons", variantsPage)
+        .icon(icons::gun)
+        .about("Weapons with a look of their own, such as those of the characters"),
+};
+
 void give(const CatalogEntry &entry) {
     const Weapon weapon = weaponOf(entry);
+    lastWeapons.add(entry);
     if (!asPickup) {
         giver.start({&weapon, 1});
     } else if (Player::current().vehicle()) {
-        showHelp("Get out of the vehicle first.");
+        showProblem("Get out of the vehicle first.");
     } else {
         giver.startDropping(weapon);
     }
 }
 
+void writeFacts(PictureFacts &out, const CatalogEntry &entry) {
+    WeaponCard::of(weaponOf(entry)).write(out);
+}
+
 void openGroups(const Page & /*page*/) {
     static Catalog weapons;
-    weapons = {.groups = weaponGroups(), .choose = give, .needs = needs<Inventory::weaponNeeds>, .above = &pickupItem};
+    weapons = {
+        .groups = weaponGroups(),
+        .choose = give,
+        .needs = needs<Inventory::weaponNeeds>,
+        .above = &pickupItem,
+        .extra = specialItems,
+        .areNames = true,
+        .lastUsed = &lastWeapons,
+        .factsOf = writeFacts,
+    };
     weapons.open(givePage);
 }
 
@@ -224,13 +258,17 @@ void giveMissingWeapons(List<const Weapon> weapons) {
             missing.add(weapons[i]);
         }
     }
-    giver.start(missing);
+    giver.start(missing, weapons);
 }
 
-void giveWeapon(const WeaponVariant &variant) {
-    giver.start(variant);
+void giveWeapon(const WeaponVariant &variant, List<const Weapon> keep) {
+    giver.start(variant, keep);
 }
 
-const Feature giveFeature = {.init = [] { giver.reset(); }, .frame = [] { giver.update(); }};
+bool isGivingWeapons() {
+    return giver.isBusy();
+}
 
-Page givePage = {.title = "Give weapon", .opened = openGroups, .keepsRows = true};
+const Feature giveFeature = {.settings = settings, .init = [] { giver.reset(); }, .frame = [] { giver.update(); }};
+
+Page givePage = {.title = "Get a weapon", .opened = openGroups, .keepsRows = true};

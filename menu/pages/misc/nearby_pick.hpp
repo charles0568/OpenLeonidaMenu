@@ -1,7 +1,6 @@
 #pragma once
 
-#include "common/entity_box.hpp"
-#include "common/fixed_list.hpp"
+#include "common/near_list.hpp"
 
 /*
  * What the rows of a page about the people, vehicles or objects nearby act on: one of them, which is marked in the
@@ -9,16 +8,15 @@
  */
 class NearbyPick {
   public:
-    static constexpr int32_t most = 32;
-    using Entities = FixedList<ol::Entity, most>;
+    using Entities = NearEntities;
 
     explicit constexpr NearbyPick(ol::EntityKind kind) : kind_(kind) {}
 
     /* Takes the one that the Inspector Menu shows if it can, or else the nearest. */
     void open();
 
-    /* Takes the one at the chosen place. */
-    void choose();
+    /* The page to take another one from. */
+    void openList(ol::Page &page);
 
     /* Call every frame, with the rows of its page. */
     void update(ol::List<const ol::Item> page);
@@ -31,6 +29,13 @@ class NearbyPick {
 
     [[nodiscard]] ol::Entity one() const { return one_; }
 
+    /* Another one took its place in the world. */
+    void follow(const ol::Entity &before, const ol::Entity &after) {
+        if (one_ == before) {
+            one_ = after;
+        }
+    }
+
     void write(ol::TextWriter &out) const;
     void forget() {
         one_ = {};
@@ -38,11 +43,15 @@ class NearbyPick {
     }
 
   private:
+    [[nodiscard]] Entities find() const;
+    void chooseNearest();
     void mark() const;
 
     ol::EntityKind kind_;
     ol::Entity one_;
-    Entities around_; /* while the page is open */
+    Entities around_;     /* while the page is open */
+    bool wasAll_ = false; /* when they were found, like the next one */
+    int32_t radius_ = 0;
 };
 
 // NOLINTBEGIN(readability-redundant-parentheses): a false alarm about items in templates
@@ -51,33 +60,42 @@ class NearbyPick {
 namespace nearbyPick {
 
 inline constexpr const char *amountNames[] = {"The marked one", "All nearby", nullptr};
-inline constexpr ol::IntRange placeRange = {.min = 1, .max = NearbyPick::most, .step = 1, .initial = 1};
 inline constexpr ol::IntRange radiusRange = {.min = 10, .max = 100, .step = 10, .initial = 40};
 
 extern int32_t amount;
-extern int32_t place; /* 1 for the nearest */
 extern int32_t radius;
 
 inline bool isAll() {
     return amount != 0;
 }
 
-inline constexpr auto needed = ol::listOf<ol::nearbyNeeds, screenBoxNeeds, menu::addresses::entityAttachment>;
+inline constexpr auto needed = ol::listOf<ol::nearbyNeeds, arrowNeeds, menu::addresses::entityAttachment>;
+
+/* Only for all of them, as the row "Which one" shows who the marked one is. */
+template <NearbyPick &pick>
+inline constexpr ol::Item who = ol::Info("Marked", [](ol::TextWriter &out) { pick.write(out); })
+                                    .shownWhile(isAll)
+                                    .about("The arrows show you who or what; people on your side are left out");
+
+inline constexpr ol::Item amountItem =
+    ol::Choice("Use on", amount, amountNames)
+        .needs(ol::needs<needed>)
+        .about("The marked one or all; people on your side, such as bodyguards, are left out of all");
+
+template <NearbyPick &pick> void openList(const ol::Page &page);
+
+template <NearbyPick &pick> inline ol::Page listPage = {.title = "Which one", .opened = openList<pick>};
+
+template <NearbyPick &pick> void openList(const ol::Page & /*page*/) {
+    pick.openList(listPage<pick>);
+}
 
 template <NearbyPick &pick>
-inline constexpr ol::Item who = ol::Info("Marked", [](ol::TextWriter &out) {
-                                    pick.write(out);
-                                }).about("The yellow box in the world shows you who or what it is");
-
-inline constexpr ol::Item amountItem = ol::Choice("Use on", amount, amountNames)
-                                           .needs(ol::needs<needed>)
-                                           .about("Whether the rows below work on one of them or on all");
-
-template <NearbyPick &pick>
-inline constexpr ol::Item placeItem = ol::Number("Which one (1 = nearest)", place, placeRange)
-                                          .onChange([] { pick.choose(); })
+inline constexpr ol::Item placeItem = ol::Submenu("Which one", listPage<pick>)
+                                          .shows([](ol::TextWriter &out) { pick.write(out); })
+                                          .shownWhile([] { return !isAll(); })
                                           .needs(ol::needs<needed>)
-                                          .about("Choose another one to mark");
+                                          .about("The arrow in the world shows you who or what it is");
 
 inline constexpr ol::Item radiusItem = ol::Number("How far", radius, radiusRange, " m")
                                            .needs(ol::needs<needed>)

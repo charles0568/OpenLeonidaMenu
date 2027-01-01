@@ -183,7 +183,7 @@ constexpr Group paintGroup = {.name = "Garage paints", .icon = icons::brush, .sl
 constexpr Group groups[] = {
     {.name = "Wheels", .icon = icons::carGear, .slots = wheels},
     {.name = "Bodywork", .icon = icons::wrenchDouble, .slots = body},
-    {.name = "Lights & Windows", .icon = icons::battery, .slots = lights},
+    {.name = "Lights & windows", .icon = icons::battery, .slots = lights},
     {.name = "Cosmetics", .icon = icons::brush, .slots = cosmetics},
     {.name = "Performance", .icon = icons::engine, .slots = performance},
     {.name = "Interior", .icon = icons::carKey, .slots = interior},
@@ -481,16 +481,16 @@ void writeWorn(TextWriter &out, const Item &item) {
     const auto &slot = item.context<Slot>();
     const VehiclePart worn = garage.partIn(slot.slot);
     if (const char *const name = worn ? nameOf(worn) : nullptr) {
-        out.append(name);
+        out.append(Name{name});
     } else if (!slot.isRemovable && worn == garage.standardIn(slot.slot)) {
-        out.append("Standard");
+        out.write("Standard");
     } else if (!worn) {
-        out.append("None");
+        out.write("None");
     } else if (const int32_t number = garage.numberOf(worn);
                number > 0 && worn.slot == slot.slot && offerOf(slot) == Offer::Fitting) {
-        out.append(slot.label, " ", number);
+        out.append(MenuText{slot.label}, " ", number);
     } else {
-        out.append("Unnamed");
+        out.write("Unnamed");
     }
 }
 
@@ -753,7 +753,7 @@ List<const Item> writeStyles() {
     int32_t used = 0;
     for (const VehicleLook &look : looksOf(garage.vehicle().model())) {
         if (look.variant.detail == VehicleVariant::whole && used < mostStyles) {
-            styleItems[used++] = Action(look.name, wear).with(&look).needs(needs<Vehicle::partNeeds>);
+            styleItems[used++] = Action(Name{look.name}, wear).with(&look).needs(needs<Vehicle::partNeeds>);
         }
     }
     return {styleItems, used};
@@ -773,9 +773,9 @@ List<const Item> writeGroups() {
     int32_t used = 0;
     if (writeStyles().size() > 0) {
         stylesPage = {.title = "Styles", .items = {styleItems, 1}, .opened = openStyles};
-        groupItems[used++] = Submenu("Styles (whole car)", stylesPage)
+        groupItems[used++] = Submenu("Styles", stylesPage)
                                  .icon(icons::carSport)
-                                 .about("Complete looks of the game for this vehicle; other parts come off");
+                                 .about("Complete looks of the game for the whole vehicle; other parts come off");
     }
     for (int32_t i = 0; i < count(groups); i++) {
         if (garage.offers(groups[i])) {
@@ -804,7 +804,7 @@ VehiclePart partRoom[mostInSlot];
 const Feature customizeFeature = {.init = [] { garage.forget(); }};
 
 Page customizePage = {
-    .title = "Customize",
+    .title = "Parts",
     .items = noVehicle,
     .opened =
         [](const Page & /*page*/) {

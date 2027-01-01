@@ -21,6 +21,15 @@ void logSupported() {
     }
 }
 
+/* Nothing is in the game yet, so this loader can just end. */
+bool isReplaced(const LoaderLock &lock) {
+    if (!lock.isAsked()) {
+        return false;
+    }
+    log("wait: a newer loader takes over; nothing was written");
+    return true;
+}
+
 /* Follows the game's frames, which stop while it loads. */
 class FrameWatch {
   public:
@@ -63,13 +72,16 @@ const char *findMissing(const Game &game, bool isRunning) {
 
 } // namespace
 
-std::optional<Game> waitForGame() {
+std::optional<Game> waitForGame(const LoaderLock &lock) {
     constexpr milliseconds poll = 500ms;
     constexpr std::chrono::minutes startLimit = 5min;
     constexpr milliseconds loadLimit = 1min;
     milliseconds missing = 0ms;
     milliseconds loading = 0ms;
     for (;; std::this_thread::sleep_for(poll)) {
+        if (isReplaced(lock)) {
+            return std::nullopt;
+        }
         const GameCheck check = checkGame();
         switch (check.state) {
         case GameState::Ready:
@@ -118,7 +130,7 @@ std::optional<Game> waitForGame() {
     }
 }
 
-StoryWait waitForStoryMode(const Game &game) {
+StoryWait waitForStoryMode(const Game &game, const LoaderLock &lock) {
     constexpr milliseconds poll = 100ms;
     constexpr milliseconds settle = 1s; /* how long everything must be there */
     constexpr milliseconds limit = 15min;
@@ -127,6 +139,9 @@ StoryWait waitForStoryMode(const Game &game) {
     const char *lastMissing = nullptr;
     for (milliseconds elapsed = 0ms; elapsed < limit; elapsed += poll) {
         std::this_thread::sleep_for(poll);
+        if (isReplaced(lock)) {
+            return StoryWait::Replaced;
+        }
         if (game.process.isGone()) {
             log("wait: the game closed before story mode; nothing was written");
             return StoryWait::GameClosed;

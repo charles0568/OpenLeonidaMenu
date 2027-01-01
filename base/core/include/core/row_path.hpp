@@ -4,7 +4,7 @@
 #include "ol/text.hpp"
 
 /*
- * Where a row is in the menu: the names of the rows that lead to it and its own, such as `self_menu/god_mode`. See
+ * Where a row is in the menu: the names of the rows that lead to it and its own, such as `player/god_mode`. See
  * row_id.hpp for the names. It stays the same when rows are added or moved, and in every language.
  */
 
@@ -67,6 +67,11 @@ constexpr bool isSteady(const Page &page) {
     return !page.opened || page.keepsRows || page.hasFixedRows;
 }
 
+/* Whether it has them without being opened. What its rows show may be out of date then. */
+constexpr bool hasSameRows(const Page &page) {
+    return !page.opened || page.hasFixedRows;
+}
+
 struct FoundPage {
     static constexpr int32_t mostSteps = 9;
 
@@ -90,6 +95,10 @@ struct OpenedRow {
 
 /* The same for a row. */
 OpenedRow openRow(const RowPath &path);
+
+/* Adds the names of the rows that lead from one page to another to a path. Returns false when there is no way. It opens
+ * no page, so it only goes through those that have their rows without that. */
+bool appendWay(const Page &from, const Page &to, RowPath &path);
 
 /* Whether the menu no longer has the row. False when a page on the way only gets its rows when it opens, as those may
  * be missing for now. Opens nothing, so it works before the game is ready. */

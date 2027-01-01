@@ -9,7 +9,7 @@ namespace ol {
 namespace {
 
 struct Slot {
-    detail::TaskWork work;
+    detail::KeptFunction work;
     Wait wait;
     Wait left;
     uint32_t number = 0;    /* 0 while it is free. Later tasks have higher ones */
@@ -81,7 +81,7 @@ void Task::cancel() {
     number_ = 0;
 }
 
-Task Scheduler::start(const Wait &wait, bool repeats, const detail::TaskWork &work) {
+Task Scheduler::start(const Wait &wait, bool repeats, const detail::KeptFunction &work) {
     Slot *slot = find(0);
     if (!slot) {
         if (!wasFull) {
@@ -118,7 +118,7 @@ void updateTasks() {
         }
     }
     while (Slot *slot = nextDue()) {
-        const detail::TaskWork work = slot->work;
+        const detail::KeptFunction work = slot->work;
         slot->isDue = false;
         if (slot->repeats) {
             waitAgain(*slot);

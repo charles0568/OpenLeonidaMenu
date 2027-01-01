@@ -5,6 +5,7 @@
 #include <atomic>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -39,7 +40,7 @@ class LockFile {
 };
 
 /* Runs `poll` over and over, as the loader that has the lock does, while another one waits for its turn. */
-Turn askWhile(const LockFile &file, const std::function<void()> &poll, std::chrono::milliseconds patience = 5s) {
+Turn askWhile(const LockFile &file, const std::function<void()> &poll, const LoaderLock::Patience &patience = {}) {
     std::atomic<bool> isDone = false;
     Turn turn = Turn::Free;
     std::thread newcomer([&] {
@@ -65,11 +66,24 @@ TEST(theFirstLoaderGetsTheLock) {
     CHECK(!lock.isAsked());
 }
 
-TEST(aLoaderThatStillWaitsForTheGameIsNotReplaced) {
+TEST(aLoaderThatStillWaitsForTheGameIsReplaced) {
+    const LockFile file;
+    std::optional<LoaderLock> lock(file.path());
+    lock->waitForTurn();
+    const Turn turn = askWhile(file, [&] {
+        if (lock && lock->isAsked()) {
+            lock.reset();
+        }
+    });
+    CHECK(turn == Turn::MadeRoom);
+}
+
+/* As loaders up to 0.7.0 do. */
+TEST(aLoaderThatOnlyWaitsForTheGameIsGivenUp) {
     const LockFile file;
     LoaderLock lock(file.path());
     lock.waitForTurn();
-    CHECK(LoaderLock(file.path()).waitForTurn() == Turn::Starting);
+    CHECK(LoaderLock(file.path()).waitForTurn({.starting = 50ms}) == Turn::Starting);
     CHECK(!lock.isAsked());
 }
 
@@ -119,16 +133,80 @@ TEST(aLoaderThatRefusesStays) {
     for (const auto &[reason, expected] : {std::pair(LoaderLock::Refusal::NotNow, Turn::NotNow),
                                            std::pair(LoaderLock::Refusal::CodeChanged, Turn::CodeChanged)}) {
         int32_t requests = 0;
-        const Turn turn = askWhile(file, [&] {
-            if (lock.isAsked()) {
-                requests++;
-                lock.refuse(reason);
-            }
-        });
+        const Turn turn = askWhile(file,
+                                   [&] {
+                                       if (lock.isAsked()) {
+                                           requests++;
+                                           lock.refuse(reason);
+                                       }
+                                   },
+                                   {.standstill = 0ms});
         CHECK(turn == expected);
         CHECK_EQUAL(requests, 1);
         CHECK(!lock.isAsked());
     }
+}
+
+TEST(aMenuStaysWhenTheNextOneHasNoRoom) {
+    const LockFile file;
+    LoaderLock lock(file.path());
+    lock.waitForTurn();
+    lock.tellRunning(place);
+    CHECK(LoaderLock(file.path()).waitForTurn({}, [] { return false; }) == Turn::NoRoom);
+    CHECK(!lock.isAsked());
+    /* With room, it is asked as always. */
+    CHECK(LoaderLock(file.path()).waitForTurn({.answer = 50ms}, [] { return true; }) == Turn::NotNow);
+}
+
+TEST(nobodyLooksForRoomWithoutAnotherMenu) {
+    const LockFile file;
+    LoaderLock lock(file.path());
+    CHECK(lock.waitForTurn({}, [] { return false; }) == Turn::Free);
+}
+
+TEST(aMenuThatCannotLeaveYetIsAskedAgain) {
+    const LockFile file;
+    LoaderLock lock(file.path());
+    lock.waitForTurn();
+    lock.tellRunning(place);
+    int32_t requests = 0;
+    const Turn turn = askWhile(file, [&] {
+        if (!lock.isAsked()) {
+            return;
+        }
+        if (++requests < 4) {
+            lock.refuse(LoaderLock::Refusal::NotNow);
+        } else {
+            lock.tellLeaving();
+            lock.makeRoom();
+        }
+    });
+    CHECK(turn == Turn::MadeRoom);
+    CHECK_EQUAL(requests, 4);
+}
+
+TEST(onlyTheNewestLoaderWaits) {
+    const LockFile file;
+    LoaderLock lock(file.path());
+    lock.waitForTurn();
+    lock.tellRunning(place);
+    Turn first = Turn::Free;
+    std::thread older([&] { first = LoaderLock(file.path()).waitForTurn(); });
+    while (!lock.isAsked()) {
+        std::this_thread::sleep_for(1ms);
+    }
+    lock.refuse(LoaderLock::Refusal::NotNow);
+    Turn second = Turn::Free;
+    std::thread newer([&] { second = LoaderLock(file.path()).waitForTurn(); });
+    older.join();
+    CHECK(first == Turn::Overtaken);
+    while (!lock.isAsked()) {
+        std::this_thread::sleep_for(1ms);
+    }
+    lock.tellLeaving();
+    lock.makeRoom();
+    newer.join();
+    CHECK(second == Turn::MadeRoom);
 }
 
 TEST(aLoaderThatDoesNotAnswerIsGivenUp) {
@@ -136,7 +214,7 @@ TEST(aLoaderThatDoesNotAnswerIsGivenUp) {
     LoaderLock lock(file.path());
     lock.waitForTurn();
     lock.tellRunning(place);
-    CHECK(LoaderLock(file.path()).waitForTurn(50ms) == Turn::NotNow);
+    CHECK(LoaderLock(file.path()).waitForTurn({.answer = 50ms}) == Turn::NotNow);
     CHECK(!lock.isAsked()); /* it took its request back */
 }
 
@@ -147,14 +225,13 @@ TEST(aLoaderThatLeavesIsWaitedFor) {
     lock.tellRunning(place);
     lock.tellLeaving();
     const auto start = std::chrono::steady_clock::now();
-    const Turn turn = askWhile(
-        file,
-        [&] {
-            if (std::chrono::steady_clock::now() - start > 200ms) {
-                lock.makeRoom();
-            }
-        },
-        10ms);
+    const Turn turn = askWhile(file,
+                               [&] {
+                                   if (std::chrono::steady_clock::now() - start > 200ms) {
+                                       lock.makeRoom();
+                                   }
+                               },
+                               {.starting = 10ms, .answer = 10ms, .standstill = 10ms});
     CHECK(turn == Turn::MadeRoom);
 }
 

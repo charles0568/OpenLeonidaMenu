@@ -24,6 +24,65 @@ bool takeName(const char *&path, char (&name)[rowIdCapacity]) {
     return out.length() > 0 && !out.isFull();
 }
 
+/* Finds the rows that lead from one page to another. */
+class WayFinder {
+  public:
+    explicit WayFinder(const Page &wanted) : wanted_(wanted) {}
+
+    /* Adds their names to the path. Returns false when there is no way. */
+    bool follow(const Page &from, RowPath &path) {
+        if (!visit(from, 0)) {
+            return false;
+        }
+        for (int32_t i = 0; i < depth_; i++) {
+            char id[rowIdCapacity];
+            TextWriter out(id);
+            writeRowId(out, *pages_[i], *rows_[i]);
+            path = path.with(id);
+        }
+        return depth_ == 0 || path;
+    }
+
+  private:
+    // NOLINTNEXTLINE(misc-no-recursion): never deeper than mostSteps
+    bool visit(const Page &page, int32_t depth) {
+        if (&page == &wanted_) {
+            depth_ = depth;
+            return true;
+        }
+        if (depth == FoundPage::mostSteps || isOnWay(page, depth)) {
+            return false;
+        }
+        pages_[depth] = &page;
+        for (const Item &item : page.items) {
+            const bool leadsOn = item.kind() == ItemKind::Submenu && item.isAvailable() &&
+                                 (&item.page() == &wanted_ || !item.page().opened || item.page().hasFixedRows);
+            if (leadsOn) {
+                rows_[depth] = &item;
+                if (visit(item.page(), depth + 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /* Some pages lead back to others. */
+    [[nodiscard]] bool isOnWay(const Page &page, int32_t depth) const {
+        for (int32_t i = 0; i < depth; i++) {
+            if (pages_[i] == &page) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    const Page &wanted_;
+    const Page *pages_[FoundPage::mostSteps] = {};
+    const Item *rows_[FoundPage::mostSteps] = {};
+    int32_t depth_ = 0;
+};
+
 } // namespace
 
 RowPath RowPath::with(const char *name) const {
@@ -135,6 +194,10 @@ void RowPaths::move(int32_t from, int32_t to) {
     const RowPath path = at(from);
     remove(from);
     insert(to, path);
+}
+
+bool appendWay(const Page &from, const Page &to, RowPath &path) {
+    return WayFinder(to).follow(from, path);
 }
 
 bool isOpeningUnseen() {

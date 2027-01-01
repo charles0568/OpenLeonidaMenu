@@ -29,12 +29,14 @@ whether it is still there. One that is gone ignores what you do to it, and answe
 |---|---|
 | `kind()`, `model()`, `asPerson()`, `asVehicle()` | what it is |
 | `position()`, `setPosition(place)`, `distanceTo(other)`, `height()` | where it is |
-| `forward()`, `right()` | where it points |
+| `forward()`, `right()`, `turnTo(forward, right)` | where it points |
 | `moveBy(step)`, `canMoveBy(step)` | moves it, unless something is in the way |
-| `velocity()`, `speed()`, `setVelocity(velocity)`, `push(direction, speed)`, `setSpin(...)` | how it moves |
+| `velocity()`, `speed()`, `setVelocity(velocity)`, `push(direction, speed)`, `spin()`, `setSpin(...)` | how it moves |
 | `health()`, `setInvincible(on)` | |
 | `setFrozen(on)`, `setVisible(on)` | |
+| `wake()` | moves again after standing still |
 | `isStreetLife()`, `isFromMission()` | who made it |
+| `keep()`, `letGo()` | keeps the game from removing it when the player is far away, and ends that |
 | `remove()` | takes it out of the world |
 
 ## A switch that stays on

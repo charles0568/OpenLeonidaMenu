@@ -23,23 +23,15 @@ std::string hex(const MachineCode &code) {
 
 } // namespace
 
-TEST(theFrameTrampoline) {
-    CHECK_EQUAL(hex(frameTrampoline(first, second)), "4883ec0848b8"
-                                                     "8877665544332211"
-                                                     "ffd048b8"
-                                                     "00ffeeddccbbaa99"
-                                                     "ffd04883c408c3");
-}
-
 TEST(thePadTrampoline) {
     CHECK_EQUAL(hex(padTrampoline(first, third, second)),
                 "53415441554189fc4889f348b8"
                 "8877665544332211"
-                "ffd04189c585c0754f4889df4489e648b8"
+                "ffd04189c585c0754e4889df4489e648b8"
                 "0807060504030201"
                 "ffd08b3b0fb6730483ee800fb6530583ea800fb64b0683e980440fb643074183e8804589e148b8"
                 "00ffeeddccbbaa99"
-                "ffd089c1f7d1210b48c1e820668943064489e8415d415c5bc3");
+                "ffd089c1f7d1210b48c1e8208943044489e8415d415c5bc3");
 }
 
 TEST(theRenderTrampoline) {

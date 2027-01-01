@@ -1,7 +1,5 @@
 #include "teleport/teleport.hpp"
 
-#include "teleport/saved_place.hpp"
-
 #include "common/game_marks.hpp"
 #include "teleport/locations.hpp"
 
@@ -10,7 +8,6 @@ using namespace ol;
 namespace {
 
 bool automatic;
-SavedPlace savedPosition;
 Vec3 lastWaypoint; /* the one the automatic teleport went to */
 
 void toWaypoint() {
@@ -18,7 +15,7 @@ void toWaypoint() {
     if (findWaypoint(waypoint)) {
         Player::teleport(waypoint, Arrival::Ground);
     } else {
-        showHelp("Set a waypoint on the map first.");
+        showProblem("Set a waypoint on the map first.");
     }
 }
 
@@ -61,65 +58,36 @@ void toObjective() {
     if (const GameMark objective = findObjective()) {
         teleportToMark(objective.position);
     } else {
-        showHelp("There is no objective on the map.");
+        showProblem("There is no objective on the map.");
     }
 }
 
 void goBack() {
     if (!Player::isTeleporting() && !Player::teleportBack()) {
-        showHelp("You have not teleported yet.");
-    }
-}
-
-void savePosition() {
-    savedPosition = SavedPlace::of(Player::current().position());
-    showHelp("Position saved.");
-}
-
-void toSavedPosition() {
-    if (savedPosition.isEmpty()) {
-        showHelp("Save a position first.");
-    } else {
-        Player::teleport(savedPosition.position());
+        showProblem("You have not teleported yet.");
     }
 }
 
 constexpr Setting settings[] = {
     {"auto_teleport", automatic, false},
-    {"saved_position_x", savedPosition.x, SavedPlace::range},
-    {"saved_position_y", savedPosition.y, SavedPlace::range},
-    {"saved_position_z", savedPosition.z, SavedPlace::range},
 };
 
 constexpr const OffsetId *waypointNeeds = needs<Player::teleportNeeds, menu::addresses::waypoint>;
 
-constexpr Item items[] = {
+constexpr Item teleportItems[] = {
     Action("Teleport to waypoint", toWaypoint)
         .needs(waypointNeeds)
         .about("Set a waypoint on the map first; your vehicle comes with you"),
-    Toggle("Auto teleport to waypoint", automatic).needs(waypointNeeds).about("Takes you there as soon as you set one"),
     Action("Teleport to objective", toObjective)
         .needs(needs<Player::teleportNeeds, menu::addresses::mapMarks, menu::addresses::mapMarkFollowed>)
         .about("Where the mission wants you, or the start of the next one"),
     Action("Teleport back", goBack)
         .needs(needs<Player::teleportNeeds>)
         .about("To where you were before the last teleport; again takes you forth"),
-    Submenu("Teleport to vehicles", toVehiclesPage),
-    Submenu("Movement & height", heightPage),
-    Section("Locations"),
-    Submenu("Places", locationsPage),
-    Submenu("Strip clubs", stripClubsPage),
-    Submenu("Nightclubs", nightclubsPage),
-    Submenu("Inside buildings", buildingsPage)
-        .about("Bases, offices, clubs and caves, also where the doors are locked"),
-    Submenu("Map locations", mapLocationsPage).about("Everything the game shows on your map, with the nearest first"),
-    Submenu("Secrets", secretsPage).about("Hidden things, cards, wrecks, statues and views"),
-    Submenu("Hidden maps", hiddenMapsPage).about("Places that the game only shows in some missions"),
-    Section("Saved position"),
-    Action("Save current position", savePosition)
-        .about("One place for in between; there are more under Saved locations"),
-    Action("Teleport to saved position", toSavedPosition).needs(needs<Player::teleportNeeds>),
-    Submenu("Saved locations", placesPage),
+};
+
+constexpr Item autoTeleportItems[] = {
+    Toggle("Auto teleport to waypoint", automatic).needs(waypointNeeds).about("Takes you there as soon as you set one"),
 };
 
 } // namespace
@@ -141,9 +109,10 @@ bool teleportToMark(const Vec3 &position) {
     if (position.z <= 0.0F) {
         return Player::teleport(position, Arrival::Ground);
     }
-    return Player::teleport(position + Vec3{.z = middle});
+    return Player::teleport(position + Vec3{.z = middle}, Arrival::Nearby);
 }
 
 const Feature teleportFeature = {.settings = settings, .frame = followWaypoint};
 
-const Page teleportPage = {.title = "Teleport", .items = items};
+const Rows teleportRows = teleportItems;
+const Rows autoTeleportRows = autoTeleportItems;

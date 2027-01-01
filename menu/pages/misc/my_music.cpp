@@ -1,15 +1,16 @@
 #include "misc/my_music.hpp"
 
+#include "misc/my_stations.hpp"
 #include "misc/radio_songs.hpp"
 
 using namespace ol;
 
 bool myMusicShuffle;
+char myMusicStation[64];
 
 namespace {
 
-/* One that the game does not offer to the player. It has nothing but songs, so there is always a sound to replace. */
-constexpr StationId station = 0x3844b720;
+bool isPaused;
 
 /* The songs in the order in which they play. */
 class PlayOrder {
@@ -53,11 +54,39 @@ class PlayOrder {
     int32_t place_ = 0;
 };
 
-/* Shows the name of the song where the game names the one that the station really plays. */
+/* The title and the artist of the song that plays. The game shows them where it names the one that the station really
+ * plays. */
 class SongTexts {
   public:
+    void set(int32_t song) {
+        setFromFileName(Music::songName(song));
+        if (!sameText(Music::songTitle(song), Music::songName(song))) {
+            TextWriter(title_).append(Music::songTitle(song));
+        }
+        if (Music::songArtist(song)[0] != '\0') {
+            TextWriter(artist_).append(Music::songArtist(song));
+        }
+    }
+
+    void clear() {
+        title_[0] = '\0';
+        artist_[0] = '\0';
+    }
+
+    void update(bool areWanted) {
+        const Entity owner = areWanted ? radioOwner() : Entity();
+        const auto title = areWanted ? menu::natives::radioSongTitle.call<uint32_t>(owner) : 0;
+        const auto artist = areWanted ? menu::natives::radioSongArtist.call<uint32_t>(owner) : 0;
+        replace(shownTitle_, title, title_);
+        replace(shownArtist_, artist, artist_);
+    }
+
+    [[nodiscard]] const char *title() const { return title_; }
+    [[nodiscard]] const char *artist() const { return artist_; }
+
+  private:
     /* Many files are called "Artist - Title". */
-    void set(const char *name) {
+    void setFromFileName(const char *name) {
         const char *title = name;
         for (const char *rest = name; *rest != '\0'; rest++) {
             if (rest[0] == ' ' && rest[1] == '-' && rest[2] == ' ') {
@@ -72,15 +101,6 @@ class SongTexts {
         }
     }
 
-    void update(bool isHeard) {
-        const Entity owner = isHeard ? radioOwner() : Entity();
-        const auto title = isHeard ? menu::natives::radioSongTitle.call<uint32_t>(owner) : 0;
-        const auto artist = isHeard ? menu::natives::radioSongArtist.call<uint32_t>(owner) : 0;
-        replace(shownTitle_, title, title_);
-        replace(shownArtist_, artist, artist_);
-    }
-
-  private:
     static void replace(TextReplacement &shown, uint32_t key, const char *text) {
         if (key != 0) {
             shown.show(key, text);
@@ -99,11 +119,15 @@ class MyMusic {
   public:
     void update() {
         const bool isReading = Music::isReadingFolder(); /* there are no songs meanwhile */
-        if (!isReading && (wasReading_ || order_.size() != Music::songCount())) {
-            arrange();
+        if (!isReading && (awaitsSongs_ || order_.size() != Music::songCount())) {
+            awaitsSongs_ = false;
+            takeSongs();
         }
-        wasReading_ = isReading;
-        texts_.update(state_ == State::On && stationNow() == station);
+        if (isOn()) {
+            stations_.show();
+        }
+        updateTexts();
+        wasHeard_ = wasHeard_ || (isOn() && isHeard());
         switch (state_) {
         case State::Off:
             break;
@@ -111,12 +135,13 @@ class MyMusic {
             waitForStation();
             break;
         case State::On:
-            if (!isReading) {
+            followWheel();
+            if (!Music::isReadingFolder()) {
                 goOn();
             }
             break;
         case State::Leaving:
-            if (stationNow() != station || hasWaited()) {
+            if (MyStations::placeOf(stationNow()) < 0 || hasWaited()) {
                 leave();
             }
             break;
@@ -128,26 +153,37 @@ class MyMusic {
         if (state_ == State::On || state_ == State::Tuning) {
             return true;
         }
-        if (Music::songCount() == 0) {
-            char text[96];
-            TextWriter(text).append("Put songs into ", files::music, " first.");
-            showHelp(text);
+        if (Music::stationCount() == 0) {
+            showProblem({"Put songs into {1} first.", files::music});
             return false;
         }
         if (state_ == State::Off) {
-            before_ = stationNow() != station ? stationNow() : 0;
+            before_ = MyStations::placeOf(stationNow()) < 0 ? stationNow() : 0;
         }
-        const uint16_t number = soundNumberOf(station);
-        if (number == 0 || !setOnTheWheel(station, true) || !tuneRadio(station)) {
+        wasHeard_ = false;
+        if (!stations_.show() || !tune()) {
             leave();
             return false;
         }
-        Music::replaceStation(number);
-        begin(State::Tuning);
+        replaceSounds();
         if (Music::state() == Music::State::Stopped) {
-            play(myMusicShuffle ? order_.step(randomBelow(order_.size())) : order_.step(0));
+            startAnew();
         }
         return true;
+    }
+
+    /* The radio follows when it plays the music of the player. */
+    void chooseStation(int32_t place) {
+        if (place >= Music::stationCount()) {
+            return;
+        }
+        TextWriter(myMusicStation).append(Music::stationName(place));
+        if (place != Music::station()) {
+            changeStation(place);
+        }
+        if (isOn() && !isHeard()) {
+            tune();
+        }
     }
 
     /* The station stays silent until the radio has left it. */
@@ -155,9 +191,8 @@ class MyMusic {
         if (state_ == State::Off || state_ == State::Leaving) {
             return;
         }
-        Music::stop();
-        song_ = -1;
-        if (stationNow() == station) {
+        stopSong();
+        if (MyStations::placeOf(stationNow()) >= 0) {
             using Power = RadioRequest::Power;
             askRadio(before_ != 0 ? RadioRequest{.station = before_}
                                   : RadioRequest{.power = Power::Off, .sound = Power::Off});
@@ -166,11 +201,16 @@ class MyMusic {
     }
 
     void choose(int32_t song) {
-        if (state_ == State::On && stationNow() != station) {
-            tuneRadio(station);
+        if (state_ == State::On && !isHeard()) {
+            tune();
         }
         order_.moveTo(song);
         play(song);
+    }
+
+    void readFolder() {
+        awaitsSongs_ = true;
+        Music::readFolder();
     }
 
     void skip(int32_t places) { play(order_.step(places)); }
@@ -184,10 +224,14 @@ class MyMusic {
     }
 
     [[nodiscard]] bool isOn() const { return state_ == State::On || state_ == State::Tuning; }
-    [[nodiscard]] const char *songName() const { return Music::state() == Music::State::Stopped ? "-" : name_; }
+    [[nodiscard]] const SongTexts &texts() const { return texts_; }
+    [[nodiscard]] bool isOff() const { return state_ == State::Off; }
 
   private:
     enum class State : uint8_t { Off, Tuning, On, Leaving };
+
+    /* For a station that the player did not only pass on the way. */
+    static constexpr uint32_t enoughFrames = 15;
 
     void begin(State state) {
         state_ = state;
@@ -199,13 +243,126 @@ class MyMusic {
         return frameNumber() - began_ > patience;
     }
 
+    /* Whether the radio plays the station that is chosen. */
+    static bool isHeard() { return stationNow() == MyStations::at(Music::station()); }
+
+    bool tune() {
+        tunedFrom_ = stationNow();
+        if (!tuneRadio(MyStations::at(Music::station()))) {
+            return false;
+        }
+        begin(State::Tuning);
+        return true;
+    }
+
+    /* The hidden stations have songs of their own, which nobody hears. */
+    void updateTexts() {
+        const bool isMine = isOn() && MyStations::placeOf(stationNow()) >= 0;
+        if (isMine && !isHeard()) {
+            texts_.clear();
+        } else if (song_ >= 0 && texts_.title()[0] == '\0') {
+            texts_.set(song_);
+        }
+        texts_.update(isMine);
+    }
+
+    void stopSong() {
+        Music::stop();
+        song_ = -1;
+        texts_.clear();
+    }
+
+    static void replaceSounds() {
+        uint16_t numbers[Music::mostStations];
+        for (int32_t i = 0; i < Music::mostStations; i++) {
+            numbers[i] = soundNumberOf(MyStations::at(i));
+        }
+        Music::replaceStations(numbers);
+    }
+
+    /* Its songs come a moment later, and then the first one starts. */
+    void changeStation(int32_t place) {
+        stopSong();
+        startsAnew_ = true;
+        awaitsSongs_ = true;
+        place_ = place;
+        Music::chooseStation(place);
+    }
+
+    /* The player can also change to another one of these stations on the wheel of the game. The songs of one that is
+     * only passed on the way are not read. */
+    void followWheel() {
+        const int32_t heard = MyStations::placeOf(stationNow());
+        const bool isOther = heard >= 0 && heard < Music::stationCount() && heard != Music::station();
+        Music::setPaused(isPaused || isOther);
+        otherFrames_ = isOther ? otherFrames_ + 1 : 0;
+        if (otherFrames_ > enoughFrames) {
+            chooseStation(heard);
+        }
+    }
+
+    /* After the folders were read. The station that the player chose may be at another place then, or gone. */
+    void takeSongs() {
+        if (Music::stationCount() == 0) {
+            arrange();
+            station_[0] = '\0';
+            if (isOn()) {
+                turnOff();
+                showProblem("Your songs are not in the folder any more.");
+            }
+            return;
+        }
+        const int32_t chosen = findStation(myMusicStation);
+        const int32_t place = chosen >= 0 ? chosen : clamp<int32_t>(findStation(station_), 0, Music::mostStations);
+        if (place != Music::station()) {
+            awaitsSongs_ = true;
+            Music::chooseStation(place);
+            return;
+        }
+        const bool hasMoved = place != place_;
+        place_ = place;
+        arrange();
+        if (!sameText(station_, Music::stationName(place))) {
+            TextWriter(station_).append(Music::stationName(place));
+            startsAnew_ = true;
+        }
+        if (!isOn()) {
+            return;
+        }
+        if (hasMoved && !isHeard() && MyStations::placeOf(stationNow()) >= 0) {
+            tune();
+        }
+        if (startsAnew_) {
+            startAnew();
+        }
+    }
+
+    /* Waits for the songs when they are still read. */
+    void startAnew() {
+        startsAnew_ = Music::isReadingFolder();
+        if (!startsAnew_ && order_.size() > 0) {
+            play(myMusicShuffle ? order_.step(randomBelow(order_.size())) : order_.step(0));
+        }
+    }
+
+    /* The player may turn the wheel of the game meanwhile, and then followWheel() goes on from there. */
     void waitForStation() {
-        if (stationNow() == station) {
+        const StationId now = stationNow();
+        const bool isOther = now != 0 && now != tunedFrom_ && !isHeard();
+        otherFrames_ = isOther ? otherFrames_ + 1 : 0;
+        if (isHeard() || otherFrames_ > enoughFrames) {
+            otherFrames_ = 0;
             begin(State::On);
         } else if (hasWaited()) {
-            turnOff();
-            showHelp(Player::current().vehicle() ? "The radio did not change to your music."
-                                                 : "On foot this works once a radio has played in a vehicle.");
+            const bool staysOn = wasHeard_;
+            if (staysOn) {
+                begin(State::On);
+            } else {
+                turnOff();
+            }
+            showProblem(staysOn || Player::current().vehicle()
+                            ? "The radio did not change to your music."
+                            : "On foot this works once a radio has played in a vehicle.");
         }
     }
 
@@ -225,13 +382,13 @@ class MyMusic {
         } else {
             failures_ = 0;
             turnOff();
-            showHelp("None of the songs can be played.");
+            showProblem("None of the songs can be played.");
         }
     }
 
     void leave() {
-        Music::replaceStation(0);
-        setOnTheWheel(station, false);
+        Music::replaceStations({});
+        stations_.hide();
         state_ = State::Off;
     }
 
@@ -239,9 +396,18 @@ class MyMusic {
         if (song >= 0) {
             song_ = song;
             TextWriter(name_).append(Music::songName(song));
-            texts_.set(name_);
+            texts_.set(song);
             Music::play(song);
         }
+    }
+
+    static int32_t findStation(const char *name) {
+        for (int32_t i = 0; i < Music::stationCount(); i++) {
+            if (sameText(Music::stationName(i), name)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     static int32_t find(const char *name) {
@@ -255,18 +421,26 @@ class MyMusic {
 
     PlayOrder order_;
     SongTexts texts_;
-    char name_[64] = {};
+    MyStations stations_;
+    char station_[64] = {}; /* the folder that the songs are from */
+    char name_[64] = {};    /* of the file, to find it again */
     int32_t song_ = -1;
+    int32_t place_ = 0; /* of the station that the radio was to change to */
     int32_t failures_ = 0;
     uint32_t began_ = 0;
+    uint32_t otherFrames_ = 0; /* how long the radio has been on another one of these stations */
     StationId before_ = 0;
+    StationId tunedFrom_ = 0;
     State state_ = State::Off;
-    bool wasReading_ = false;
+    bool wasHeard_ = false;    /* since it was turned on */
+    bool awaitsSongs_ = false; /* the loader reads the folder */
+    bool startsAnew_ = false;  /* once the songs are there */
 };
 
 MyMusic music;
 bool isOn;
-bool isPaused;
+int32_t stationChoice;
+const char *stationNames[Music::mostStations + 1] = {"-", nullptr};
 
 void pause(bool isWanted) {
     isPaused = isWanted;
@@ -309,30 +483,43 @@ void writeTime(TextWriter &out) {
     }
 }
 
+void writePlaying(TextWriter &out, const char *text) {
+    out.append(Music::state() != Music::State::Stopped && text[0] != '\0' ? text : "-");
+}
+
 void openSongs(const Page &page);
 
 Page songsPage = {.title = "Choose a song", .opened = openSongs};
 
 void openSongs(const Page & /*page*/) {
     static constexpr Item none[] = {
-        Info("No songs", [](TextWriter &out) { out.append("in the folder"); }),
+        Info("No songs", [](TextWriter &out) { out.write("in the folder"); }),
     };
     const auto count = clamp<int32_t>(Music::songCount(), 0, mostSongRows);
     for (int32_t i = 0; i < count; i++) {
-        songRowItems[i] = Action(Music::songName(i), playSong);
+        const char *const artist = Music::songArtist(i);
+        songRowItems[i] = Action(Name{Music::songTitle(i)}, playSong).id(Music::songName(i));
+        if (artist[0] != '\0') {
+            songRowItems[i] = songRowItems[i].about(Name{artist}).foundBy(artist);
+        }
     }
     songsPage.items = count > 0 ? List<const Item>(songRowItems, count) : List<const Item>(none);
 }
 
 constexpr Item items[] = {
-    Toggle("My music on the radio", isOn)
-        .onChange(turnOnOrOff)
-        .about("Plays the songs of the folder below instead of a station"),
-    Submenu("Choose a song", songsPage),
+    Toggle("My music on the radio", isOn).onChange(turnOnOrOff).about("Puts your own stations on the radio wheel"),
+    Choice("Station", stationChoice, Names::asTheyAre(stationNames))
+        .onChange([] { music.chooseStation(stationChoice); })
+        .about("Each folder with songs is a station of its own"),
+    Submenu("Choose a station", myStationsPage).about("With their pictures"),
+    Submenu("Choose a song", songsPage).about("All songs of this station"),
     Section("Now playing"),
-    Info("Song", [](TextWriter &out) { out.append(music.songName()); }),
+    Info("Song", [](TextWriter &out) { writePlaying(out, music.texts().title()); }),
+    Info("Artist", [](TextWriter &out) { writePlaying(out, music.texts().artist()); }),
     Info("Time", writeTime),
-    Toggle("Pause", isPaused).onChange([] { Music::setPaused(isPaused); }),
+    Toggle("Pause", isPaused)
+        .onChange([] { Music::setPaused(isPaused); })
+        .about("My music stops until you switch this off"),
     Action("Next song",
            [] {
                if (music.isOn()) {
@@ -347,9 +534,11 @@ constexpr Item items[] = {
            }),
     Toggle("Shuffle", myMusicShuffle).onChange([] { music.arrange(); }).about("Plays the songs in a random order"),
     Section("Folder"),
-    Info("Folder", [](TextWriter &out) { out.append(files::music); }),
-    Info("Songs", [](TextWriter &out) { out.append(Music::songCount()); }),
-    Action("Look for new songs", Music::readFolder).about("Press this after you put songs in the folder"),
+    Info("Folder", [](TextWriter &out) { out.append(files::music); })
+        .about("Songs and folders with songs belong here on the console"),
+    Info("Songs", [](TextWriter &out) { out.append(Music::songCount()); }).about("How many this station has"),
+    Action("Look for new songs", [] { music.readFolder(); })
+        .about("Press this after you changed something in the folder"),
 };
 
 } // namespace
@@ -360,5 +549,21 @@ void updateMyMusic() {
     if (areKnown(needs<myMusicNeeds>)) {
         music.update();
         isOn = music.isOn();
+        MyStations::writeNames(stationNames);
+        stationChoice = Music::station() < Music::stationCount() ? Music::station() : 0;
+    }
+}
+
+bool stopMyMusic() {
+    music.turnOff();
+    return music.isOff();
+}
+
+/* Also starts the music when it is off. */
+void playMyStation(int32_t place) {
+    music.chooseStation(place);
+    isOn = music.turnOn();
+    if (isOn) {
+        pause(false);
     }
 }

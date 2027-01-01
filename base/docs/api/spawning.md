@@ -20,6 +20,7 @@ void spawnCar() {
         .model = VehicleModel::Ambulance,
         .position = player.position() + (player.forward() * 6.0F),
         .forward = player.right(),
+        .seenFrom = player.position(),
     };
     if (!requestVehicle(request, enterIt)) {
         showHelp("Wait for the last one to appear.");
@@ -39,6 +40,11 @@ constexpr Item items[] = {
 
 Each works on one at a time, and returns false while it is still busy.
 
+A vehicle appears exactly at `position` when nothing solid is in the way there. Otherwise it goes to the nearest free
+place within 25 m or so, turned so that it fits in. With `seenFrom` there is no wall between that and the vehicle, so it
+does not end up in a building. If there is no room anywhere, it appears at `position` all the same. One that is
+`inTheAir`, a boat or a train is not moved.
+
 `VehicleModel` has the names of all vehicles. `hashOf("name")` gives the model of a person or object whose name you
 know. A `VehicleVariant` as the `look` gives a vehicle one of the game's ready-made looks instead of a random one.
 
@@ -55,6 +61,8 @@ void removeAll() {
 `madeEntities()` lists everything that these functions made and that is still there, the oldest first.
 
 ## Models
+
+`modelInfo` finds what the game knows about a model, which also works for one that is not loaded.
 
 `requestModel`, `isModelLoaded` and `releaseModel` are for when you call a native that needs a model itself. The three
 functions above do this for you.

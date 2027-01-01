@@ -5,10 +5,13 @@
 #include <memory>
 #include <utility>
 
+#include "built_in_languages.hpp"
 #include "core/host.hpp"
 #include "core_image.hpp"
+#include "default_theme.hpp"
 #include "ol_loader/code_hooks.hpp"
 #include "ol_loader/files.hpp"
+#include "ol_loader/languages.hpp"
 #include "ol_loader/log.hpp"
 #include "ol_loader/relocations.hpp"
 #include "ol_loader/themes.hpp"
@@ -54,8 +57,7 @@ struct Layout {
     size_t title;
     size_t settings;
     size_t shared;
-    size_t header;
-    size_t footer;
+    size_t headers[std::size(artwork::headers)];
     size_t size;
 
     static Layout of(const Game &game, size_t settingsSize) {
@@ -70,8 +72,9 @@ struct Layout {
         at.title = plan.reserve(game.title.size() + 1);
         at.settings = plan.reserve(settingsSize);
         at.shared = plan.reserve(sizeof(SharedBlock));
-        at.header = plan.reserve(sizeof artwork::headerData);
-        at.footer = plan.reserve(sizeof artwork::footerData);
+        for (size_t i = 0; i < std::size(artwork::headers); i++) {
+            at.headers[i] = plan.reserve(artwork::headers[i].data.size());
+        }
         plan.startPage();
         at.size = plan.size();
         return at;
@@ -113,10 +116,17 @@ void putHost(const Game &game, const std::string &settings, const SharedMemory &
     /* These are addresses in the game, not here. */
     host->imageBase = game.base;
     host->clock = reinterpret_cast<uint64_t (*)()>(clock);
-    host->header = artwork::header;
-    host->header.data = reinterpret_cast<const uint8_t *>(region + at.header);
-    host->footer = artwork::footer;
-    host->footer.data = reinterpret_cast<const uint8_t *>(region + at.footer);
+    static_assert(std::size(artwork::headers) <= Host::mostHeaders, "there are too many pictures");
+    for (size_t i = 0; i < std::size(artwork::headers); i++) {
+        const artwork::Header &header = artwork::headers[i];
+        copyText(host->headers[i].name, header.name);
+        host->headers[i].picture = {
+            .data = reinterpret_cast<const uint8_t *>(region + at.headers[i]),
+            .width = header.width,
+            .height = header.height,
+        };
+        put(memory, at.headers[i], header.data);
+    }
     host->gameVersion = reinterpret_cast<const char *>(region + at.version);
     host->gameTitle = reinterpret_cast<const char *>(region + at.title);
     host->shared = reinterpret_cast<SharedBlock *>(region + at.shared);
@@ -126,19 +136,23 @@ void putHost(const Game &game, const std::string &settings, const SharedMemory &
     }
     const auto shared = std::make_unique<SharedBlock>();
     shared->magic = SharedBlock::expectedMagic;
-    readThemes(files::themes, shared->themes);
+    readThemes(files::themes, defaultThemeText, shared->themes);
+    readLanguages(files::languages, builtInLanguages, shared->languages);
 
     log("map: core at ", Hex{region + at.core}, ", settings ", settings.size(), " bytes");
     put(memory, at.version, bytesOfText(game.build->version));
     put(memory, at.title, bytesOfText(game.title.c_str()));
     put(memory, at.shared, bytesOf(*shared));
     put(memory, at.settings, {reinterpret_cast<const uint8_t *>(settings.data()), settings.size()});
-    put(memory, at.header, artwork::headerData);
-    put(memory, at.footer, artwork::footerData);
     put(memory, at.host, bytesOf(*host));
 }
 
 } // namespace
+
+/* A game that hides its code can have the core anywhere. */
+bool hasRoomForCore(const Game &game) {
+    return game.process.hidesCode() || choosePlace(game, Layout::of(game, SharedBlock::settingsCapacity).size);
+}
 
 std::optional<LoadedCore> loadCore(Game &game) {
     Process &process = game.process;

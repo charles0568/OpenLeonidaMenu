@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ol/native.hpp"
+#include "ol/text.hpp"
 
 /* The console's own keyboard, for a text that the player types. */
 
@@ -11,7 +12,7 @@ inline constexpr int32_t longestTyped = 40;
 
 /* Opens the keyboard with a title, and with a text to start from. `done` gets what the player typed when they confirm
  * it, and is not called when they cancel. Returns false when the keyboard cannot open now. */
-bool typeText(const char *title, const char *start, void (*done)(const char *text));
+bool typeText(RowText title, const char *start, void (*done)(const char *text));
 
 /* Whether the keyboard is open. */
 bool isTyping();

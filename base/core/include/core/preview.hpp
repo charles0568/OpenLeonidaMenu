@@ -10,11 +10,17 @@ namespace ol {
 
 void resetPreview();
 
-/* Call once per game frame, after the menu has moved. */
-void updatePreview(const Navigation &navigation, const Theme &theme);
+/* Call once per game frame, after the menu has moved. The picture fades with it. */
+void updatePreview(const Navigation &navigation, const Theme &theme, float opacity);
 
 /* Whether the selected item has a picture, which may still be loading. */
 bool isPreviewVisible();
+
+/* The name of the selected item's picture when it is one of the player, which GFx shows, or 0. */
+uint64_t ownPreview();
+
+/* What stands under the picture. It stays the same while the menu fades out. */
+const PictureFacts &pictureFacts();
 
 enum class PictureState : uint8_t { Missing, Loading, Loaded };
 

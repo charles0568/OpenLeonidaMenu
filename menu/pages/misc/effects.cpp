@@ -1,3 +1,4 @@
+#include "common/lowest_is.hpp"
 #include "misc/colours.hpp"
 #include "misc/misc.hpp"
 
@@ -127,29 +128,32 @@ constexpr const OffsetId *pictureNeeds =
           menu::natives::pictureEffectSide, menu::natives::pictureEffectStrength>;
 
 constexpr Item slider(const char *label, PictureEffect &effect, const IntRange &range) {
-    return Number(label, effect.wanted(), range).needs(pictureNeeds);
+    return Number(label, effect.wanted(), range)
+        .shows(range.initial == range.min ? lowestIs<"Off"> : firstIs<"Normal">)
+        .needs(pictureNeeds);
 }
 
-constexpr Item items[] = {
-    Submenu("Colours", coloursPage),
-    Action("Reset defaults", reset).needs(pictureNeeds),
-    slider("Exposure", exposure, fromMiddle),
-    slider("Contrast", contrast, fromMiddle),
+constexpr Item pictureItems[] = {
+    Action("Reset the picture", reset).needs(pictureNeeds).about("Every slider below is normal again"),
+    slider("Exposure", exposure, fromMiddle).about("How bright the picture is"),
+    slider("Contrast", contrast, fromMiddle).about("The difference between bright and dark"),
     slider("Highlights", highlights, fromMiddle).about("The bright parts of the picture"),
     slider("Shadows", shadows, fromHalf).about("The dark parts of the picture"),
     slider("Saturation", saturation, fromHalf).about("How strong the colours are"),
-    slider("Sharpness", sharpness, fromZero),
+    slider("Sharpness", sharpness, fromZero).about("Makes edges clearer"),
     slider("Grain", grain, fromZero).about("Small dots, as in an old film"),
     slider("Temperature", temperature, fromMiddle).about("From cold and blue to warm and orange"),
     slider("Tint", tint, fromMiddle).about("From green to pink"),
-    slider("Gamma", gamma, fromHalf),
-    slider("Lens flare", lensFlare, fromHalf),
+    slider("Gamma", gamma, fromHalf).about("How bright what is between bright and dark is"),
+    slider("Lens flare", lensFlare, fromHalf).about("Spots of light when you look at the sun or a lamp"),
     slider("Bloom", bloom, fromHalf).about("How much bright things glow"),
-    slider("Chromatic aberration", aberration, fromZero).about("Coloured edges, as in a cheap camera"),
+    slider("Coloured edges", aberration, fromZero)
+        .foundBy("chromatic aberration")
+        .about("Things have a line of colour around them, as in a cheap camera"),
 };
 
 } // namespace
 
 const Feature effectsFeature = {.settings = settings, .init = init, .frame = frame};
 
-const Page picturePage = {.title = "Effects Menu", .items = items};
+const Rows pictureRows = pictureItems;

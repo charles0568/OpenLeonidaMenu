@@ -14,8 +14,8 @@ bool infiniteFocus;
 bool focusForAll;
 bool autoClean;
 bool lockSweat;
-int32_t sweat;       /* percent */
-int32_t health = 50; /* percent */
+int32_t sweat;        /* percent */
+int32_t health = 100; /* percent, as it is now */
 
 bool isBraced;
 uint32_t bracedAt; /* the frame, while it lasts */
@@ -27,6 +27,14 @@ void blockDamage(const Entity &player, bool on) {
     constexpr uint8_t damageKinds[] = {7, 10, 17};
     for (const uint8_t kind : damageKinds) {
         natives::pedDamageScale.call(player, kind, on ? 0.0F : 1.0F);
+    }
+}
+
+/* Leaves it to the other switches that do the same. */
+void ignoreFalls(const Entity &player, bool on) {
+    constexpr uint8_t fall = 10;
+    if (on || !(infiniteHealth || isPlayerProtected())) {
+        natives::pedDamageScale.call(player, fall, on ? 0.0F : 1.0F);
     }
 }
 
@@ -58,6 +66,7 @@ void setSweat(const Entity &player, bool on) {
 EntitySwitch switches[] = {
     {infiniteHealth, blockDamage},
     {isSteady, [](const Entity &player, bool on) { menu::natives::pedCanRagdoll.call(player, !on); }},
+    {isBraced, ignoreFalls},
     {infiniteBreath, extendBreath},
     {infiniteStamina, refillStamina},
     {lockSweat, setSweat},
@@ -190,6 +199,95 @@ void healWounds(const Player &player) {
     }
 }
 
+int32_t healthOf(const Player &player) {
+    constexpr int32_t full = 100;
+    const int32_t most = player.maxHealth();
+    return most > 0 ? player.health() * full / most : full;
+}
+
+/* What the game keeps about a fall while it lasts, or 0. Nothing else listens to this event. */
+uintptr_t fallOf(const Player &player) {
+    constexpr uintptr_t countField = 0x44;
+    constexpr uintptr_t listField = 0x48;
+    constexpr uintptr_t listenerSize = 0x18;
+    constexpr uintptr_t flagsField = 4;
+    constexpr uintptr_t ownerField = 8;
+    constexpr uint32_t fallEvent = 0x45757894;
+    constexpr uint8_t isRemoved = 4;
+    const uintptr_t events = dataOf(player, menu::addresses::pedEvents);
+    if (!events) {
+        return 0;
+    }
+    const auto count = memory::read<uint32_t>(events + countField);
+    const auto listeners = memory::read<uintptr_t>(events + listField);
+    for (uint32_t i = 0; i < count; i++) {
+        const uintptr_t listener = listeners + (i * listenerSize);
+        const bool isThere = (memory::read<uint8_t>(listener + flagsField) & isRemoved) == 0;
+        if (isThere && memory::read<uint32_t>(listener) == fallEvent) {
+            return memory::read<uintptr_t>(listener + ownerField);
+        }
+    }
+    return 0;
+}
+
+/* How the player will land after this fall, or 0. */
+uintptr_t landingAfter(uintptr_t fall) {
+    constexpr uintptr_t behaviourField = 0x10;
+    constexpr uintptr_t sharedField = 0x20;
+    auto *const landingOf = menu::addresses::landingOf.function<uintptr_t(uintptr_t shared)>();
+    const auto behaviour = memory::read<uintptr_t>(fall + behaviourField);
+    const uintptr_t shared = behaviour ? memory::read<uintptr_t>(behaviour + sharedField) : 0;
+    return shared != 0 && landingOf ? landingOf(shared) : 0;
+}
+
+void lower(uintptr_t field, float most) {
+    if (memory::read<float>(field) > most) {
+        memory::write<float>(field, most);
+    }
+}
+
+/* The game remembers from which height somebody falls, at several places. Far enough below it they crash, even when
+ * they cannot fall over, so it never learns of more than a small fall. */
+void shortenFall(const Player &player) {
+    constexpr uintptr_t startOfFall = 0xa0;
+    constexpr uintptr_t lengthOfFall = 0xa4; /* down to the ground */
+    constexpr uintptr_t startOfLanding = 0x24;
+    constexpr uintptr_t startOfMovement = 0x6d28; /* for the animations */
+    constexpr float smallFall = 2.5F;             /* metres */
+    const uintptr_t fall = fallOf(player);
+    if (!fall) {
+        return;
+    }
+    const float highest = player.position().z + smallFall;
+    lower(fall + startOfFall, highest);
+    lower(fall + lengthOfFall, smallFall);
+    if (const uintptr_t landing = landingAfter(fall)) {
+        lower(landing + startOfLanding, highest);
+    }
+    if (const uintptr_t movement = dataOf(player, menu::addresses::pedMovement)) {
+        lower(movement + startOfMovement, highest);
+    }
+}
+
+/* Down to the speed at the end of a small jump, right above the ground. */
+void softenFall(const Player &player, const Vec3 &velocity) {
+    constexpr float middle = 1.0F;       /* of a person, in metres above the ground */
+    constexpr float landingSpeed = 6.0F; /* metres per second */
+    constexpr float speedPerMetre = 10.0F;
+    const float speed = -velocity.z;
+    const Vec3 position = player.position();
+    const Vec3 end = position - Vec3{.z = middle + (speed / speedPerMetre)};
+    RayEnd ground;
+    if (!castRay(position, end, RayKind::Solid, player, ground) || !ground.hit) {
+        return;
+    }
+    const float allowed = (position.z - ground.position.z - middle) * speedPerMetre;
+    const float softened = allowed > landingSpeed ? allowed : landingSpeed;
+    if (speed > softened) {
+        player.setVelocity({.x = velocity.x, .y = velocity.y, .z = -softened});
+    }
+}
+
 void clean(const Player &player) {
     constexpr int32_t allMarks = 17;
     menu::natives::pedCleanBlood.call(player);
@@ -207,8 +305,14 @@ void frame() {
     for (EntitySwitch &each : switches) {
         each.update(player);
     }
+    if (isBraced) {
+        shortenFall(player);
+    }
     if (infiniteHealth) {
         healWounds(player);
+    }
+    if (isMenuOpen()) {
+        health = healthOf(player);
     }
     borrowedFocus.update(player);
     if (infiniteFocus) {
@@ -232,7 +336,7 @@ void changeSweat() {
 }
 
 constexpr IntRange sweatRange = {.min = 0, .max = 100, .step = 10, .initial = 0};
-constexpr IntRange healthRange = {.min = 5, .max = 100, .step = 5, .initial = 50};
+constexpr IntRange healthRange = {.min = 5, .max = 100, .step = 5, .initial = 100};
 
 const Setting settings[] = {
     {"infinite_health", infiniteHealth, false},
@@ -249,41 +353,52 @@ const Setting settings[] = {
 constexpr const OffsetId *healthNeeds = needs<Person::healthNeeds>;
 constexpr const OffsetId *cleanNeeds = needs<menu::natives::pedCleanBlood, menu::natives::pedCleanDirt>;
 
-constexpr Item items[] = {
-    Section("Health"),
-    Toggle("Infinite health (ragdoll)", infiniteHealth)
+constexpr Item healthItems[] = {
+    Toggle("Infinite health", infiniteHealth)
         .needs(needs<Person::healthNeeds, natives::pedDamageScale>)
         .about("Hits do not hurt you, but still knock you over"),
-    Toggle("No ragdoll", noRagdoll)
-        .needs(needs<menu::natives::pedCanRagdoll>)
-        .about("You never fall over, whatever hits you"),
-    Toggle("Infinite breath", infiniteBreath)
-        .needs(needs<menu::natives::pedMaxBreath>)
-        .about("You can stay under water as long as you want"),
-    Number("Health (%)", health, healthRange).about("How much health the row below gives you"),
-    Action("Set health", setHealth).needs(healthNeeds),
-    Action("Suicide", [] { Player::current().setHealth(0); }).needs(healthNeeds),
-    Section("Stamina"),
-    Toggle("Infinite stamina", infiniteStamina).needs(needs<menu::natives::pedRestoreStamina, natives::pedSetFlag>),
+    Toggle("Infinite stamina", infiniteStamina)
+        .needs(needs<menu::natives::pedRestoreStamina, natives::pedSetFlag>)
+        .about("You never get tired from running"),
     Toggle("Infinite focus", infiniteFocus)
         .needs(needs<addresses::entityObject, menu::addresses::pedMeters, menu::natives::pedSetFocus>)
         .about("Keeps the focus meter full"),
-    Toggle("Focus with any model", focusForAll)
+    Toggle("Infinite breath", infiniteBreath)
+        .needs(needs<menu::natives::pedMaxBreath>)
+        .about("You can stay under water as long as you want"),
+    Toggle("Never fall over", noRagdoll)
+        .foundBy("ragdoll")
+        .needs(needs<menu::natives::pedCanRagdoll>)
+        .about("You stay on your feet, whatever hits you"),
+    Toggle("Focus with any character", focusForAll)
+        .foundBy("model")
         .needs(needs<addresses::entityObject, menu::addresses::pedMeters, menu::natives::pedGiveMeter,
                      menu::natives::pedMeterActive, menu::natives::pedStopMeter, menu::natives::pedSetFocus>)
-        .about("Other models can use focus too, not only the two main characters"),
-    Section("Body"),
-    Action("Clean player", cleanPlayer).needs(cleanNeeds).about("Removes blood, dirt, marks and water from you"),
-    Toggle("Auto-clean", autoClean).needs(cleanNeeds).about("Removes blood, dirt and water from you all the time"),
+        .about("Everybody you play as can use focus, not only the two main characters"),
+};
+
+constexpr Item cleanBodyItems[] = {
+    Number("Health", health, healthRange, "%")
+        .onChange(setHealth)
+        .needs(healthNeeds)
+        .about("How much health you have; it changes at once"),
+    Action("Clean me", cleanPlayer).needs(cleanNeeds).about("Removes blood, dirt, marks and water from you"),
+    Toggle("Always clean", autoClean)
+        .foundBy("auto")
+        .needs(cleanNeeds)
+        .about("Removes blood, dirt and water from you all the time"),
     Toggle("Lock sweat", lockSweat)
         .needs(needs<menu::natives::pedSetSweat>)
         .about("Keeps your sweat at the number below"),
-    Number("Sweat (%)", sweat, sweatRange)
+    Number("Sweat", sweat, sweatRange, "%")
+        .partOf(lockSweat)
         .onChange(changeSweat)
         .needs(needs<menu::natives::pedSetSweat>)
-        .about("Changing it also switches Lock sweat on"),
-    Submenu("Wet, wounded, on fire", conditionPage),
-    Submenu("Hunger and thirst", hungerPage),
+        .about("How much sweat stays on you"),
+};
+
+constexpr Item suicideItems[] = {
+    Action("Suicide", [] { Player::current().setHealth(0); }).needs(healthNeeds).about("You die at once"),
 };
 
 } // namespace
@@ -296,10 +411,35 @@ void bracePlayer() {
     menu::natives::pedCanRagdoll.call(Player::current(), false);
 }
 
+bool isInAir(const Player &player) {
+    constexpr float onGround = 1.3F; /* metres */
+    return menu::natives::pedJumping.call<bool>(player) || player.height() >= onGround;
+}
+
+void landOnFeet() {
+    constexpr float fallSpeed = 3.0F; /* metres per second */
+    const Player player = Player::current();
+    const Vec3 velocity = player.velocity();
+    const bool isFalling = velocity.z < -fallSpeed;
+    /* While something else moves the player, their speed does not have to show the fall. */
+    if (player.vehicle() || (!isFalling && !isInAir(player))) {
+        return;
+    }
+    if (menu::natives::pedIsDown.call<bool>(player)) {
+        return; /* something knocked them over */
+    }
+    bracePlayer();
+    if (isFalling) {
+        softenFall(player, velocity);
+    }
+}
+
 void cleanPlayer() {
     clean(Player::current());
 }
 
 const Feature bodyFeature = {.settings = settings, .init = [] { borrowedFocus.forget(); }, .frame = frame};
 
-const Page bodyPage = {.title = "Health & body", .items = items};
+const Rows healthRows = healthItems;
+const Rows cleanBodyRows = cleanBodyItems;
+const Rows suicideRows = suicideItems;

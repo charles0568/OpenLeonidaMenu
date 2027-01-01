@@ -38,7 +38,8 @@ void burstParticle(const Particle &particle, const Entity &entity, uint32_t bone
 void burstParticleAt(const Particle &particle, const Vec3 &position, float scale, const Vec3 &rotation = {});
 
 /* Leaves an effect that goes on at a position. Returns its number, or 0. */
-int32_t placeParticle(const Particle &particle, const Vec3 &position, float scale, int32_t color);
+int32_t placeParticle(const Particle &particle, const Vec3 &position, float scale, int32_t color,
+                      uint32_t ownColor = noColor);
 void stopParticle(int32_t number);
 
 /* An effect that goes on, on some parts of an entity. */
@@ -53,7 +54,8 @@ class ParticleLoop {
         : bones_(bones), otherwise_(otherwise) {}
 
     /* Call every frame. `particle` is nullptr to have no effect. */
-    void update(const Particle *particle, const Entity &entity, float scale, int32_t color);
+    void update(const Particle *particle, const Entity &entity, float scale, int32_t color,
+                uint32_t ownColor = noColor);
 
   private:
     void start();

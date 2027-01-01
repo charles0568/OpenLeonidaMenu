@@ -3,6 +3,7 @@
 #include "fake_entities.hpp"
 #include "fake_keyboard.hpp"
 #include "recorded.hpp"
+#include "rows.hpp"
 
 #include "common/natural_order.hpp"
 #include "ol/ol.hpp"
@@ -84,7 +85,8 @@ auto assetMemory = reinterpret_cast<uintptr_t>(assets);
 
 constexpr uint64_t model = 7;
 alignas(8) uint8_t archetype[modelField + sizeof model];
-alignas(8) uint8_t look[lookParts + 0x10];
+constexpr size_t plateText = 0x508;
+alignas(8) uint8_t look[plateText + 0x10];
 const Asset *worn[parts];
 
 void wearFirst(uint32_t count) {
@@ -106,7 +108,7 @@ void openCustomize(bool withCar = true) {
     test::put(addresses::vehicleVariants, &variantsPointer);
     test::put(addresses::assetMemory, &assetMemory);
     test::put(addresses::vehicleLook, +[](uint32_t /*number*/) { return reinterpret_cast<uintptr_t>(look); });
-    test::putRest(needs<Vehicle::partNeeds>);
+    test::putRest(needs<vehicleNeeds, Vehicle::partNeeds>);
     for (int32_t i = 0; i < parts; i++) {
         assets[i] = {.unknown1 = {}, .data = &data[i], .unknown2 = 0, .isLoaded = 1, .unknown3 = {}, .id = ids[i]};
         places[i] = static_cast<uint32_t>(static_cast<size_t>(i) * sizeof(Asset));
@@ -123,8 +125,8 @@ void openCustomize(bool withCar = true) {
         LastVehicle::result = Vehicles::handle(0).lo;
     }
     test::openMenu();
-    test::choose("Vehicle Menu");
-    test::choose("Customize");
+    rows::choose("Vehicles");
+    rows::choose("Parts");
 }
 
 } // namespace
@@ -141,7 +143,7 @@ TEST(showsOnlyWhatTheVehicleHas) {
     CHECK(test::shows("License plate"));
     CHECK(!test::shows("Interior"));
 
-    test::choose("Performance");
+    rows::choose("Performance");
     CHECK(test::shows("Engine"));
     CHECK(!test::shows("Transmission"));
     CHECK(!test::shows("Boat engine")); /* there is nothing to choose */
@@ -149,8 +151,8 @@ TEST(showsOnlyWhatTheVehicleHas) {
 
 TEST(changesAPartInPlace) {
     openCustomize();
-    test::choose("Performance");
-    test::select("Engine");
+    rows::choose("Performance");
+    rows::select("Engine");
     CHECK(test::shows("Engine 1"));
     test::press(buttons::padRight);
     CHECK_EQUAL(Remove::args[2].u, Engine1);
@@ -162,9 +164,9 @@ TEST(changesAPartInPlace) {
 
 TEST(showsWhatTheGameTookOff) {
     openCustomize();
-    test::choose("Lights & Windows");
+    rows::choose("Lights & windows");
     CHECK(test::shows("Window tint 1"));
-    test::select("Window shade");
+    rows::select("Window shade");
     wearFirst(wornParts - 1); /* the game takes the tint off for a shade */
     test::press(buttons::padRight);
     CHECK_EQUAL(Add::args[2].u, Shade);
@@ -174,8 +176,8 @@ TEST(showsWhatTheGameTookOff) {
 
 TEST(hasASliderForSizes) {
     openCustomize();
-    test::choose("Wheels");
-    test::select("Rim size");
+    rows::choose("Wheels");
+    rows::select("Rim size");
     test::press(buttons::padLeft); /* there is nothing below none */
     CHECK_EQUAL(Add::count, 0);
     test::press(buttons::padRight);
@@ -184,7 +186,7 @@ TEST(hasASliderForSizes) {
 
 TEST(showsThePartOfASlotOnItsRow) {
     openCustomize();
-    test::choose("Bodywork");
+    rows::choose("Bodywork");
     CHECK(test::shows(">Spoiler 1<"));
     wearFirst(0);
     test::frame();
@@ -195,23 +197,23 @@ TEST(showsThePartOfASlotOnItsRow) {
 TEST(givesBackTheStandardPart) {
     test::start();
     FakeCar::use({{.id = 10, .slot = PartSlot::BrakeDiscs}, {.id = 20, .slot = PartSlot::BrakeDiscs}}, {10});
-    test::putRest(needs<Vehicle::partNeeds>);
+    test::putRest(needs<vehicleNeeds, Vehicle::partNeeds>);
     test::openMenu();
-    test::choose("Vehicle Menu");
-    test::choose("Customize");
-    test::choose("Parts of all vehicles");
-    test::choose("Wheels");
-    CHECK(test::select("Brake discs"));
+    rows::choose("Vehicles");
+    rows::choose("Parts");
+    rows::choose("Parts of all vehicles");
+    rows::choose("Wheels");
+    CHECK(rows::select("Brake discs"));
     test::frame();
     CHECK(test::shows(">Standard<"));
-    test::choose("Brake discs");
-    test::choose("Brake discs 2");
+    rows::choose("Brake discs");
+    rows::choose("Brake discs 2");
     CHECK(FakeCar::wears(20) && !FakeCar::wears(10));
-    test::choose("Standard");
+    rows::choose("Standard");
     CHECK(FakeCar::wears(10) && !FakeCar::wears(20));
     test::press(buttons::circle);
     test::press(buttons::circle);
-    test::choose("Parts of all vehicles");
+    rows::choose("Parts of all vehicles");
 }
 
 TEST(offersTheOnlyTyres) {
@@ -222,121 +224,107 @@ TEST(offersTheOnlyTyres) {
                   {.id = 30, .slot = tread},
                   {.id = 40, .slot = tread}},
                  {10, 30});
-    test::putRest(needs<Vehicle::partNeeds>);
+    test::putRest(needs<vehicleNeeds, Vehicle::partNeeds>);
     test::openMenu();
-    test::choose("Vehicle Menu");
-    test::choose("Customize");
-    test::choose("Parts of all vehicles");
-    test::choose("Wheels");
-    CHECK(test::select("Tyres"));
+    rows::choose("Vehicles");
+    rows::choose("Parts");
+    rows::choose("Parts of all vehicles");
+    rows::choose("Wheels");
+    CHECK(rows::select("Tyres"));
     test::frame();
     CHECK(test::shows(">Standard<"));
-    test::choose("Tyres");
-    test::choose("Tyres 1");
+    rows::choose("Tyres");
+    rows::choose("Tyres 1");
     CHECK(FakeCar::wears(20) && FakeCar::wears(10));
     Player::current().vehicle().fit(partOf(40)); /* the game does so for new tyres */
-    test::choose("Standard");
+    rows::choose("Standard");
     CHECK(FakeCar::wears(30) && !FakeCar::wears(40));
     test::press(buttons::circle);
     test::press(buttons::circle);
-    test::choose("Parts of all vehicles");
+    rows::choose("Parts of all vehicles");
 }
 
 TEST(takesAPartOffTheVehicle) {
     openCustomize();
-    test::choose("Bodywork");
-    test::choose("Spoiler (1)");
-    test::choose("None");
+    rows::choose("Bodywork");
+    rows::choose("Spoiler (1)");
+    rows::choose("None");
     CHECK_EQUAL(Remove::args[2].u, Wing);
     CHECK_EQUAL(Add::count, 0);
 }
 
 TEST(canOfferThePartsOfAllVehicles) {
     openCustomize();
-    test::choose("Parts of all vehicles");
+    rows::choose("Parts of all vehicles");
     CHECK(test::shows("Interior"));
-    test::choose("Performance");
+    rows::choose("Performance");
     CHECK(test::shows("Transmission"));
     test::press(buttons::circle);
-    test::choose("Parts of all vehicles");
+    rows::choose("Parts of all vehicles");
     CHECK(!test::shows("Interior"));
 }
 
-TEST(savesTheCarWithItsParts) {
+TEST(savesTheCarWithItsPartsAndPlate) {
     openCustomize();
+    std::memcpy(look + plateText, "CC9  91A", 8);
     test::press(buttons::circle);
-    test::choose("Garage Menu");
-    CHECK(test::shows("Empty"));
-    test::choose("Save current car here");
-    CHECK_EQUAL(test::game.help, "Vehicle saved.");
+    rows::choose("Personal vehicles");
+    rows::choose("Saved vehicles");
+    CHECK(test::shows(">1/1<"));
+    rows::choose("Keep this vehicle");
+    CHECK(test::game.message.starts_with("Saved: "));
     test::press(test::openCombo);
     CHECK(test::game.saved.find("garage0=000007000000" /* the model */
                                 "00000a00000k00000u00000E00000O00000T\n") != std::string::npos);
     CHECK(test::game.saved.find("garage1=\n") != std::string::npos);
+    CHECK(test::game.saved.find("garage_plate0=CC9  91A\n") != std::string::npos);
+    CHECK(test::game.saved.find("garage_plate1=\n") != std::string::npos);
 }
 
-TEST(namesASlotOfTheGarage) {
+TEST(namesASavedVehicle) {
     openCustomize();
     fake::Keyboard::use();
     test::press(buttons::circle);
-    test::choose("Garage Menu");
-    test::choose("Save current car here");
-    test::choose("Name this slot");
-    fake::Keyboard::confirm("Sunday car");
+    rows::choose("Personal vehicles");
+    rows::choose("Saved vehicles");
+    rows::choose("Keep this vehicle");
+    test::press(buttons::padUp);
+    const auto rename = [](const char *name) {
+        test::press(buttons::padLeft);
+        test::press(buttons::padLeft);
+        test::press(buttons::cross);
+        fake::Keyboard::confirm(name);
+    };
+    rename("Sunday car");
     CHECK(test::shows(">Sunday car<"));
-    test::select("Garage slot");
-    test::press(buttons::padRight);
-    CHECK(test::shows(">Empty<"));
-    test::press(buttons::padLeft);
-    test::choose("Name this slot");
+    rename("");
     CHECK(fake::Keyboard::start == u"Sunday car");
-    fake::Keyboard::confirm("");
     CHECK(!test::shows(">Sunday car<"));
-    CHECK(!test::shows(">Empty<"));
-
-    test::choose("Name this slot");
-    fake::Keyboard::confirm("Caf\u00e9 racer");
+    rename("Caf\u00e9 racer");
     test::press(test::openCombo);
     CHECK(test::game.saved.find("garage_name0=Caf\u00e9 racer\n") != std::string::npos);
-    test::openMenu();
-    test::choose("Clear this slot");
-    CHECK(test::shows("racer"));     /* the first press only asks */
-    test::choose("Clear this slot"); /* its name goes too */
-    test::choose("Save current car here");
-    test::frame();
-    CHECK(!test::shows("racer"));
 }
 
-TEST(asksBeforeASlotOfTheGarageChanges) {
+TEST(asksBeforeASavedVehicleIsLost) {
     openCustomize();
     test::press(buttons::circle);
-    test::choose("Garage Menu");
-    test::choose("Save current car here");
-    test::choose("Save current car here");
-    CHECK(test::game.help.find("Press again to replace") != std::string::npos);
-    test::choose("Save current car here");
-    CHECK_EQUAL(test::game.help, "Vehicle saved.");
-
-    test::choose("Clear this slot");
-    CHECK(test::game.help.find("Press again to clear") != std::string::npos);
-    CHECK(!test::shows("Empty"));
-
-    /* The question was about the other slot. */
-    test::select("Garage slot");
-    test::press(buttons::padRight);
-    test::choose("Clear this slot");
-    CHECK_EQUAL(test::game.help, "This slot is empty.");
-    test::choose("Save current car here");
-    test::choose("Clear this slot");
-    CHECK(test::game.help.find("Press again to clear") != std::string::npos);
-    CHECK(!test::shows("Empty"));
-
-    test::frames(200); /* too late */
-    test::choose("Clear this slot");
-    CHECK(!test::shows("Empty"));
-    test::choose("Clear this slot");
+    rows::choose("Personal vehicles");
+    rows::choose("Saved vehicles");
+    rows::choose("Keep this vehicle");
+    CHECK(test::shows(">2/2<"));
+    test::press(buttons::padUp);
+    test::press(buttons::padLeft);
+    test::press(buttons::cross);
+    CHECK(test::shows(">Delete what is saved here?<"));
+    CHECK(test::shows(" is gone for good.<"));
+    CHECK(test::choose("No"));
     test::frame();
-    CHECK(test::shows("Empty"));
+    CHECK(test::shows(">1/2<"));
+    CHECK(test::shows(">Delete<")); /* it still has what was chosen for it */
+    test::press(buttons::cross);
+    CHECK(test::choose("Yes"));
+    test::frame();
+    CHECK(test::shows(">1/1<"));
 }
 
 TEST(sortsNumbersByTheirSize) {

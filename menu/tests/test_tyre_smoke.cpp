@@ -1,5 +1,6 @@
 #include "check.hpp"
 #include "fake_entities.hpp"
+#include "rows.hpp"
 
 #include "ol/ol.hpp"
 
@@ -91,14 +92,18 @@ TEST(colorsTheSmokeOfMyTyresOnly) {
     for (const int32_t other : {1, 2, 3}) {
         CHECK_EQUAL(FakeEffects::green(other), 1.0F);
     }
-    CHECK(test::choose("Vehicle Menu"));
-    CHECK(test::choose("Extras"));
-    CHECK(test::select("Tyre smoke colour"));
+    CHECK(rows::choose("Vehicles"));
+    CHECK(rows::choose("Vehicles"));
+    CHECK(rows::select("Tyre smoke colour"));
     CHECK_EQUAL(test::selectedSample(), 0xff0c0cU);
     test::press(buttons::padLeft);
     test::frame();
     CHECK_EQUAL(FakeEffects::green(0), 1.0F);
     CHECK_EQUAL(test::selectedSample(), noColor); /* Natural */
+    test::press(buttons::padLeft);
+    CHECK_EQUAL(test::selectedSample(), 0x00e5ffU); /* Own colour */
+    test::frame();
+    CHECK(FakeEffects::green(0) > 0.8F && FakeEffects::green(0) < 1.0F);
     test::press(buttons::padLeft);
     CHECK_EQUAL(test::selectedSample(), noColor); /* Rainbow */
 }

@@ -4,19 +4,20 @@ What is known about the addresses in `base/offsets/01.003.001.json`, and how to 
 another version. The files of the other versions have the same names. Byte patterns were found exactly
 once in both 01.002.001 and 01.003.001. `??` stands for any byte. Facts marked *guess* come from reading the code only.
 
-## Frame: `frame_hook`, `second_frame_hook`
+## Scripts: `script_slot`, `script_routine`
 
-The call to `lock_acquire` inside the native `player_handle` (`0x6f98eb0`; `0x707c1d0` in 01.002.001).
+Slot 4 of a script's vtable at `0xa70cb70` (`0xa7b0a80` in 01.002.001). It runs one script for one frame, and the tick of
+the menu comes right after it.
 
-- The native reads the player from `player_ped`, calls `0xb40400(entity, &out, 2)` for its handle and
-  returns zeros without a player.
-- The lock is at `0xe9d3610`. `0x401040` takes it and `0x400ff0` releases it. `rdi` holds the lock at
-  the call, and `rbx` and `r15` are in use.
-- Scripts call the native several times per frame, and not at all in loading screens.
-- In some frames no script calls it, up to one in five. So the same call inside the native `entity_position`
-  (`0x6e7eb20`; `0x6f5d2e0` in 01.002.001) is hooked too, at +0x31. The core runs only once per frame.
-- To find it, search for the uid: `48 b9 77 8a 9d f6 1f f1 71 64`. The function starts 0x7c bytes
-  before it, and the hooked call is at +0x2b.
+- One task of the game's frame (`0x716b1a0`; 01.002.001 has the same loop at `0x7252d15`) goes through the list at
+  `script_threads` and calls the slot for one script after the other, all on the same thread. It also does so for scripts
+  that wait for a time to pass. The core runs only once per frame.
+- The task holds the lock of the game's world for reading meanwhile, as the scripts need it. While the slot runs, its
+  script is the current one.
+- The routine that reads the clock, hours times 3600 and minutes times 60, and is in a vtable at the same time is this one:
+  look for `69 ?? <clock> 10 0e 00 00`, which it has twice, 0x4b7 bytes apart. The first one is about 0x1400 bytes in.
+- Natives are no good place for the tick. Even one that scripts use all the time, such as `player_handle`, is not called in
+  up to one frame in five, and the lock that it holds stops every other thread that needs a native.
 
 ## Controller: `pad_slot`, `pad_stub`
 
@@ -30,7 +31,9 @@ All stubs look alike and their numbers differ between versions, so find the one 
 - The game reads the buttons at `+0x00` of the sample and whether the controller is connected at
   `+0x4c`. Bit 31 of the buttons belongs to the system and must be kept.
 - The sticks are the four bytes at `+0x04`: left x and y, right x and y, with 128 in the middle. The quick wheel puts the
-  right one there while it is open.
+  right one there while it is open, and the color picker the left one.
+- How far L2 and R2 are pulled is at `+0x08` and `+0x09`. The game goes by that, so a trigger whose button is hidden has to
+  be set to 0 there too.
 - Pattern at `0x8789fac`, just before the call:
   `8b bf b0 05 00 00 85 ff 78 ?? 48 8d b5 60 ff ff ff e8`
 
@@ -42,15 +45,6 @@ renderer to draw a movie. Slot 9 releases it.
 - Pattern at `0x1d4fc13`, 0x23 bytes into the routine:
   `4c 8b b7 c0 00 00 00 4d 85 f6 74 ?? 64 48 8b 04 25 00 00 00 00 80 b8 f8 ff ff ff 00`
 
-## Scripts: `script_slot`, `script_routine`
-
-Slot 4 of a script's vtable at `0xa70cb70` (`0xa7b0a80` in 01.002.001). It runs one script for one frame, for each script
-in each frame. It is only hooked in a game that hides its code, where the calls inside natives are out of reach.
-
-- Scripts run on several threads of the game, so the core lets only one of them through in each frame.
-- The routine that reads the clock, hours times 3600 and minutes times 60, and is in a vtable at the same time is this one:
-  look for `69 ?? <clock> 10 0e 00 00`, which it has twice, 0x4b7 bytes apart. The first one is about 0x1400 bytes in.
-
 ## Images: `image_slot`, `image_routine`
 
 Slot 2 of the ImageCreator's vtable at `0xa73b680`. Every `img://` image of a movie goes through it.
@@ -58,6 +52,26 @@ Slot 2 of the ImageCreator's vtable at `0xa73b680`. Every `img://` image of a mo
 - To find it, look for the text `img://%ld/%d:%d,%d,%d,%d`, the function that uses it, and the vtable
   entry that points to that function.
 - `gfx_texture_image` (`0x905b7f0`) wraps a texture the game has loaded as an image.
+
+## Textures of the game's own interface
+
+`texture_size_of`, `texture_image_made`, `image_widget_size` and `image_widget_update` are
+[hooks in the code](api/code-hooks.md) that are only there once they are needed.
+
+The radio wheel and other screens of the game do not ask the ImageCreator. A widget there has the name of a dictionary
+at `+0x188` with that of a texture at `+0x190`, or at `+0x198` the name of a texture that is alone in its file. For the
+first kind it looks into the loaded dictionaries, and shows nothing until the first two places have found the texture.
+The second kind waits for the file to load, so the hooks in the widget turn the pictures of the player into the first.
+
+- `texture_size_of` is a function: `rdi` where the width and height go as two floats, `rsi` the name of the dictionary,
+  `edx` the texture, `rcx` and `r8` where it says whether the dictionary exists and is loaded.
+- `texture_image_made` is behind the call that makes the image: `r13` has the name of the dictionary and `rax` the image,
+  or 0 without the texture. The game releases the image itself.
+- To find them, look for the callers of the function that calls `gfx_texture_image` last. The one that puts the image
+  into a new object of 0x50 bytes has the second place. The first is a function that calls the search for a dictionary
+  and turns the two numbers at `+0x38` of the texture into floats.
+- `image_widget_size` and `image_widget_update` have the widget in `rdi`. Both call the only function that asks
+  `texture_size_of` for a widget, and the second also has the code that sends the picture to the movie.
 
 ## Sounds: `sound_slot`, `sound_routine`, `sound_buffers`, `sound_clock`
 
@@ -86,6 +100,13 @@ is 0 while the file is not loaded. Only the player's language is in memory.
 - A text starts with its vtable. `text_plain` has the characters at `+0x08`. `text_forms` has a count at `+0x08` and
   a pointer to its forms at `+0x10`, 32 bytes each, which start with a pointer to the characters.
 - To find `text_files`, look in memory for the key of a known text, and follow the pointers back from its file.
+
+## Models: `model_table`, `model_list`
+
+`model_table` is a hash table from the hash of a model to its place in `model_list`, which is
+`{pointer, u32 stride, u32 room}`. An entry there points to what the game knows about the model, loaded or not. To find
+the list, follow a native that takes a model, such as the one that asks whether it is a train: it first looks into the
+table, and then into the list.
 
 ## Parts of vehicles: `vehicle_parts`, `vehicle_variants`
 
@@ -140,6 +161,7 @@ Not used by the base. They may help with a feature.
 
 | Address | |
 |---|---|
+| `0xe9d3610` | the lock that almost every native takes; `0x401040` takes it and `0x400ff0` releases it |
 | `0x1476b90` | the main frame function; calls the input step at `0x1476ce7` |
 | `0x6dc66f0` | runs once per frame and empties the script drawing list at `0xc6a6a40` |
 | `0x51ef70` | `bool zone_flag(index, bit, position)`: whether an area has a flag set |

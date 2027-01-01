@@ -1,4 +1,5 @@
 #include "check.hpp"
+#include "fake_languages.hpp"
 #include "fake_natives.hpp"
 #include "game.hpp"
 #include "menu.hpp"
@@ -6,10 +7,12 @@
 
 #include "core/api_box.hpp"
 #include "core/host.hpp"
+#include "core/language.hpp"
 #include "core/notice.hpp"
 #include "core/picture_data.hpp"
 #include "core/row_id.hpp"
 #include "core/shared.hpp"
+#include "core/shortcuts.hpp"
 #include "core/texture_abi.hpp"
 #include "core/wheel_rows.hpp"
 
@@ -171,6 +174,13 @@ TEST(tellsTheColorOfARow) {
     CHECK(!page.has(R"("label":"No car","color")"));
 }
 
+TEST(tellsWhichRowHasADot) {
+    test::start();
+    const Answer page = ask(request(ApiBox::Call::Page, "pictures"));
+    CHECK(page.has(R"("label":"Car B","picture":"0xb1","value":"","dot":true})"));
+    CHECK(page.has(R"("label":"No car","value":""})"));
+}
+
 TEST(sendsAPictureOnceItIsLoaded) {
     constexpr uint64_t name = 0xA1;
     static const std::vector<uint8_t> data(0x1000, 7);
@@ -233,6 +243,24 @@ TEST(setsAValue) {
     CHECK(ask(request(ApiBox::Call::Page, "wheel")).has(R"("value":2)"));
 }
 
+TEST(switchesSeveralTogether) {
+    test::start();
+    test::frontDoor = false;
+    test::rearDoor = false;
+    CHECK(set("doors", "front", 1, ApiBox::Value::Switch).has(R"("value":true)"));
+    CHECK(ask(request(ApiBox::Call::Page, "doors"))
+              .has(R"({"id":"both","kind":"toggle","label":"Both","value":false,"partial":true})"));
+    CHECK(set("doors", "both", 1, ApiBox::Value::Switch).has(R"("label":"Both","value":true})"));
+    CHECK(test::rearDoor);
+    test::frontDoor = false;
+    CHECK(set("doors", "both", 0, ApiBox::Value::Switch).has(R"("label":"Both","value":false})"));
+    CHECK(!test::rearDoor);
+    CHECK_EQUAL(set("doors", "both", 1).status, 400U);
+    CHECK(ask(request(ApiBox::Call::Press, "doors", "front")).has(R"("label":"Front","value":true)"));
+    CHECK(ask(request(ApiBox::Call::Press, "doors", "both")).has(R"("label":"Both","value":true})"));
+    CHECK(test::rearDoor);
+}
+
 TEST(refusesAValueThatDoesNotFitTheRow) {
     test::start();
     CHECK_EQUAL(set("inner", "flag", 1).status, 400U);
@@ -251,6 +279,94 @@ TEST(pressesARow) {
     CHECK(!test::flag);
     CHECK_EQUAL(ask(request(ApiBox::Call::Press, "inner", "speed")).status, 400U);
     CHECK_EQUAL(ask(request(ApiBox::Call::Press, "", "inner")).status, 400U);
+}
+
+TEST(aDisabledRowTellsAProgramWhy) {
+    test::start();
+    test::files = 3;
+    test::whyNotDelete = "They are in use";
+    ApiBox::Request press = request(ApiBox::Call::Press, "files", "delete_the_files");
+    press.saysYes = 1;
+    const Answer refused = ask(press);
+    CHECK_EQUAL(refused.status, 409U);
+    CHECK_EQUAL(refused.text, R"({"ok":false,"error":"disabled","message":"They are in use"})");
+    CHECK_EQUAL(test::files, 3);
+    test::whyNotDelete = nullptr;
+    CHECK_EQUAL(ask(press).status, 200U);
+    CHECK_EQUAL(test::files, 0);
+}
+
+TEST(aProgramCannotChooseALanguageThatTheGameHasNoLettersFor) {
+    test::start();
+    const test::FakeLanguages languages({{.file = "chinese", .name = "\u4e2d\u6587", .letters = Letters::Chinese}});
+    const Answer refused = ask(request(ApiBox::Call::Press, "files/language", "chinese"));
+    CHECK_EQUAL(refused.status, 409U);
+    CHECK(refused.has("The game only has these letters while it runs in Chinese"));
+    CHECK_EQUAL(chosenLanguage, "");
+    CHECK_EQUAL(ask(request(ApiBox::Call::Press, "files/language", "english")).status, 200U);
+}
+
+TEST(aProgramIsAskedInsteadOfTheTv) {
+    test::start();
+    test::files = 3;
+    const Answer asked = ask(request(ApiBox::Call::Press, "files", "delete_the_files"));
+    CHECK_EQUAL(asked.status, 409U);
+    CHECK_EQUAL(asked.text, R"({"ok":false,"error":"asks",)"
+                            R"("message":"Delete the files? There are 3. They are gone for good."})");
+    test::frames(3);
+    CHECK(!isMenuOpen());
+    CHECK_EQUAL(test::files, 3);
+    ask(request(ApiBox::Call::Press, "files", "delete_the_files")); /* a second press is no answer */
+    CHECK_EQUAL(test::files, 3);
+
+    ApiBox::Request yes = request(ApiBox::Call::Press, "files", "delete_the_files");
+    yes.saysYes = 1;
+    CHECK_EQUAL(ask(yes).status, 200U);
+    CHECK_EQUAL(test::files, 0);
+    CHECK(ask(yes).has(R"("message":"There are no files.")")); /* nothing to ask about */
+    test::frames(3);
+    CHECK(!isMenuOpen());
+}
+
+TEST(aProgramSeesAndAnswersTheQuestionOnTheTv) {
+    test::start();
+    test::files = 3;
+    ask(request(ApiBox::Call::Open, "files"));
+    pressButton("down");
+    pressButton("cross");
+    test::frames(2);
+    const Answer window = ask(request(ApiBox::Call::Menu));
+    CHECK(window.has(R"("title":"Delete the files?")"));
+    CHECK(window.has(R"("path":null)"));
+    CHECK(window.has(R"("selected":"no")"));
+    CHECK(window.has(R"({"id":"yes","kind":"action","label":"Yes","about":"There are 3. They are gone for good."})"));
+    CHECK(window.has(R"({"button":"circle","does":"No"})"));
+
+    ApiBox::Request other = request(ApiBox::Call::Press, "files", "delete_the_files");
+    CHECK(ask(other).has("asks"));
+    CHECK(ask(request(ApiBox::Call::Menu)).has(R"("title":"Delete the files?")"));
+    pressButton("up");
+    pressButton("cross");
+    test::frames(2);
+    CHECK_EQUAL(test::files, 0);
+    CHECK(ask(request(ApiBox::Call::Menu)).has(R"("path":"files")"));
+}
+
+TEST(aProgramThatOpensOrClosesTheMenuEndsTheQuestion) {
+    for (const ApiBox::Call call : {ApiBox::Call::Open, ApiBox::Call::Close}) {
+        test::start();
+        test::files = 3;
+        ask(request(ApiBox::Call::Open, "files"));
+        pressButton("down");
+        pressButton("cross");
+        test::frames(2);
+        ask(request(call, "inner"));
+        test::frames(2);
+        const Answer menu = ask(request(ApiBox::Call::Menu));
+        CHECK(!menu.has("Delete the files?"));
+        CHECK(menu.has(call == ApiBox::Call::Open ? R"("path":"inner")" : R"("open":false)"));
+        CHECK_EQUAL(test::files, 3);
+    }
 }
 
 TEST(opensTheMenuOnAPageAndClosesIt) {
@@ -303,6 +419,27 @@ TEST(goesThroughTheCategories) {
     const Answer menu = ask(request(ApiBox::Call::Menu));
     CHECK(menu.has(R"("layout":"categories")"));
     CHECK(menu.has(R"("path":"pictures")"));
+}
+
+TEST(theWindowForAddingARowIsAPageToo) {
+    test::useShortcuts(true);
+    test::start("menu_style=1\n");
+    ask(request(ApiBox::Call::Open, "inner"));
+    pressButton("triangle");
+    test::frames(2);
+    const Answer window = ask(request(ApiBox::Call::Menu));
+    CHECK(window.has(R"("title":"Add to: Flag")"));
+    CHECK(window.has(R"("path":null)"));
+    CHECK(window.has(R"("selected":"quick_access")"));
+    CHECK(window.has(R"("layout":"categories")"));
+    CHECK(!window.has(R"({"button":"l1"})"));
+    pressButton("cross");
+    test::frames(2);
+    CHECK(quickAccessPaths().find(RowPath("inner/flag")) >= 0);
+    pressButton("circle");
+    test::frames(2);
+    CHECK(ask(request(ApiBox::Call::Menu)).has(R"("path":"inner")"));
+    test::useShortcuts(false);
 }
 
 TEST(tellsWhenThePlayerIsNotInTheGame) {
@@ -517,6 +654,49 @@ TEST(pressesARowOfQuickAccess) {
     CHECK_EQUAL(test::car, 12U);
 }
 
+TEST(theListsOfQuickAccessAreNotRowsOfThePlayer) {
+    using Call = ApiBox::Call;
+    const Shortcuts shortcuts("flag=1\nspeed=3\nquick_access=garage\nused_last=garage/fast/rocket|garage/fast/comet\n");
+    showActiveRows([](AddActiveRow add) {
+        const Page &inner = menuDefinition.firstPage.items[0].page();
+        if (test::flag) {
+            add(inner, inner.items[0]);
+        }
+    });
+    const Answer page = ask(request(Call::Page, "quick_access"));
+    CHECK(page.has(R"("kind":"section","label":"On now")"));
+    CHECK(page.has(R"("kind":"section","label":"Used last")"));
+    const Answer lists = ask(request(Call::Shortcuts));
+    CHECK(lists.has(R"("quick_access":[{"path":"","row":"garage","kind":"page","label":"Garage"}])"));
+    CHECK(!lists.has("comet"));
+    CHECK_EQUAL(ask(inList(Call::Remove, "quick_access", "garage/fast", "comet")).status, 404U);
+    CHECK_EQUAL(ask(inList(Call::Add, "used_last", "inner", "speed")).status, 400U);
+
+    /* A program that uses a row is not the player. */
+    CHECK_EQUAL(ask(request(Call::Press, "quick_access", "flag")).status, 200U);
+    CHECK(!test::flag);
+    CHECK_EQUAL(set("inner", "speed", 7).status, 200U);
+    CHECK_EQUAL(std::string(usedPaths().text()), "garage/fast/rocket|garage/fast/comet");
+    CHECK(!ask(request(Call::Page, "quick_access")).has("On now"));
+}
+
+TEST(aProgramThatReadsQuickAccessLeavesTheCursorOnItsRow) {
+    const Shortcuts shortcuts("used_last=garage/fast/rocket|garage/fast/comet\n");
+    test::openMenu();
+    CHECK(test::choose("Quick access"));
+    CHECK(test::choose("Comet"));
+    ask(request(ApiBox::Call::Page, "quick_access"));
+    test::frame();
+    CHECK(test::shows(">2/2<"));
+    test::press(test::openCombo);
+    ask(request(ApiBox::Call::Page, "quick_access"));
+    ask(request(ApiBox::Call::Page, "quick_access"));
+    test::car = 0;
+    test::openMenu();
+    test::press(buttons::cross);
+    CHECK_EQUAL(test::car, 12U);
+}
+
 TEST(tellsWhichListChanged) {
     const Shortcuts shortcuts;
     box().listeners = 1;
@@ -530,4 +710,19 @@ TEST(tellsWhichListChanged) {
     ask(move);
     test::frame();
     CHECK_EQUAL(events(), "shortcuts {\"list\":\"wheel\"}\n");
+}
+
+TEST(countsTheFramesOfTheGameAndTheMenu) {
+    test::start();
+    test::frame();
+    const uint32_t ofGame = box().gameFrames;
+    const uint32_t ofMenu = box().menuFrames;
+    CHECK_EQUAL(ofGame, ofMenu);
+    test::frame();
+    CHECK_EQUAL(uint32_t{box().gameFrames}, ofGame + 1);
+    CHECK_EQUAL(uint32_t{box().menuFrames}, ofMenu + 1);
+    test::game.frameIndex += 2; /* without a turn */
+    test::frame();
+    CHECK_EQUAL(uint32_t{box().gameFrames}, ofGame + 4);
+    CHECK_EQUAL(uint32_t{box().menuFrames}, ofMenu + 2);
 }

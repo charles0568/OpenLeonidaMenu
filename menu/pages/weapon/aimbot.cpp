@@ -2,6 +2,8 @@
 #include "weapon/weapon.hpp"
 
 #include "common/bullet.hpp"
+#include "common/camera_turn.hpp"
+#include "common/lowest_is.hpp"
 #include "common/screen_box.hpp"
 #include "common/topple.hpp"
 #include "self/self.hpp"
@@ -39,17 +41,9 @@ float partOf(float perSecond, float seconds) {
     return 1.0F - (1.0F / (1.0F + x + (x * x * 0.5F))); /* near enough to 1 - e^-x */
 }
 
-float pitchOf(const Vec3 &direction) {
-    return headingOf(-direction.z, direction.horizontalLength());
-}
-
-/* Turns the camera from where it looks now. In a frame with this the game does not turn it with the stick. */
+/* Turns the camera from where it looks now. */
 void turnCamera(const Gaze &gaze, const Turn &turn) {
-    const Player player = Player::current();
-    const Vehicle vehicle = player.vehicle();
-    const Vec3 body = vehicle ? vehicle.forward() : player.forward();
-    const float heading = withinTurn(gaze.heading() + turn.left - headingOf(body.x, body.y));
-    menu::natives::cameraAim.call(heading > pi ? heading - fullTurn : heading, gaze.pitch() + turn.up - pitchOf(body));
+    turnCameraTo(gaze.heading() + turn.left, gaze.pitch() + turn.up);
 }
 
 /* The right stick. */
@@ -317,38 +311,61 @@ constexpr Setting settings[] = {
     {"aimbot_smoothness", smoothness, smoothRange},
 };
 
+bool locksOn() {
+    return isOn && help == static_cast<int32_t>(Help::LockOn);
+}
+
+bool needsTarget() {
+    return isOn || isSilent;
+}
+
 constexpr Item items[] = {
-    Toggle("Aimbot (hold L2)", isOn).needs(needs<aimbotNeeds>).about("Helps you aim at people while you hold L2"),
+    Toggle("Aimbot", isOn).needs(needs<aimbotNeeds>).about("Helps you aim at people while you hold L2"),
     Choice("Aim help", help, helpNames)
+        .partOf(isOn)
         .needs(needs<aimbotNeeds>)
         .about("Assist pulls gently; Lock on stays on one target until the right stick picks another"),
     Number("Assist strength", strength, strengthRange)
+        .partOf([] { return isOn && help == static_cast<int32_t>(Help::Assist); })
         .needs(needs<aimbotNeeds>)
         .about("How hard Assist pulls, and how much it slows the right stick near a target"),
-    Number("Lock on softness (0 = at once)", smoothness, smoothRange)
+    Number("Lock on softness", smoothness, smoothRange)
+        .shows(lowestIs<"At once">)
+        .partOf(locksOn)
         .needs(needs<aimbotNeeds>)
         .about("Higher turns more slowly to a new target"),
     Toggle("Lock on to the next after a kill", goesToNext)
+        .partOf(locksOn)
         .needs(needs<aimbotNeeds>)
         .about("When off, push the right stick to choose the next one"),
     Section("Silent aim"),
-    Toggle("Silent aim (shots find the target)", isSilent)
+    Toggle("Silent aim", isSilent)
         .needs(needs<targetNeeds, shotNeeds, bulletNeeds>)
         .about("Every shot also hits the target closest to the crosshair"),
     Choice("Silent shots", silentShot, silentNames)
+        .partOf(isSilent)
         .needs(needs<targetNeeds, shotNeeds, Topple::needs>)
         .about("Hit does damage, Knock down only makes the target fall"),
     Section("Targets"),
-    Choice("Aim at", targetRules.part, aimPartNames),
+    Choice("Aim at", targetRules.part, aimPartNames)
+        .partOf(needsTarget)
+        .about("The part of the body that the shots go for"),
     Choice("Area around the crosshair", field, fieldNames)
+        .partOf(needsTarget)
         .withoutPosition()
         .about("How far from the crosshair a target may be; Assist never looks further than 6 degrees"),
-    Number("Max distance (m)", targetRules.reach, reachRange),
-    Toggle("Enemies only", targetRules.enemiesOnly).about("Only people who attack you"),
-    Toggle("Target police", targetRules.police),
-    Toggle("Target people in vehicles", targetRules.inVehicles),
-    Toggle("Target animals", targetRules.animals),
-    Section("Recoil"),
+    Number("Max distance", targetRules.reach, reachRange, " m")
+        .partOf(needsTarget)
+        .about("Whoever is further away is no target"),
+    Toggle("Enemies only", targetRules.enemiesOnly).partOf(needsTarget).about("Only people who attack you"),
+    Toggle("Target police", targetRules.police).partOf(needsTarget).about("Police officers are targets too"),
+    Toggle("Target people in vehicles", targetRules.inVehicles)
+        .partOf(needsTarget)
+        .about("Drivers and passengers are targets too"),
+    Toggle("Target animals", targetRules.animals).partOf(needsTarget).about("Animals are targets too"),
+};
+
+constexpr Item steadyAimItems[] = {
     Toggle("No recoil", noRecoil).needs(needs<recoilNeeds>).about("Shots do not move your aim"),
     Toggle("No sway", noSway).needs(needs<shakeNeeds>).about("Your aim does not move by itself"),
 };
@@ -368,3 +385,5 @@ const Feature aimbotFeature = {
 };
 
 const Page aimbotPage = {.title = "Aimbot", .items = items};
+
+const Rows steadyAimRows = steadyAimItems;

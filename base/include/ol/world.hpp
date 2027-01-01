@@ -12,10 +12,11 @@
 #include "ol/vehicle.hpp"
 
 /*
- * The world around the player. World itself has the time and the weather:
+ * The world around the player. World itself has the time, the weather and slow motion:
  *
  *     World::setTime({.hour = 21, .minute = 30});
  *     World::setWeather(Weather::Thunderstorm);
+ *     World::slowDown(0.5F);
  *
  * What is in the world has functions of its own, and this header brings them along:
  *
@@ -78,8 +79,17 @@ class World {
     /* Leaves the weather to the game again. */
     static void resetWeather();
 
+    /* Slow motion in this frame only, so repeat it for as long as it should last. When it is asked for more than once,
+     * the slowest counts. The menu keeps its own speed. */
+    static void slowDown(float scale);
+
+    /* Nearly a pause. The shortest frame that the game knows is 1/3000 of a second, so at 30 frames per second nothing
+     * is slower. */
+    static constexpr float slowest = 0.01F;
+
     static constexpr auto timeNeeds = listOf<natives::timeSet, natives::timeAdd, addresses::clock>;
     static constexpr auto minuteNeeds = listOf<natives::timeSpeed>;
+    static constexpr auto slowMotionNeeds = listOf<addresses::scriptTimeScale>;
     static constexpr auto weatherNeeds = listOf<natives::weatherSet, natives::weatherClear>;
 };
 

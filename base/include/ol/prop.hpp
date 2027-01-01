@@ -32,6 +32,9 @@ struct Bounds {
 
 Bounds propBounds(const Entity &prop);
 
+/* The same for a model, also while it is not loaded. */
+Bounds modelBounds(uint64_t model);
+
 inline constexpr auto propNeeds =
     listOf<modelNeeds, addresses::objectCreate, addresses::objectQueue, addresses::objectNumber>;
 

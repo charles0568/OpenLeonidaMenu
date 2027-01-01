@@ -2,6 +2,7 @@
 #include "core/image_abi.hpp"
 
 #include "core/host.hpp"
+#include "core/own_pictures.hpp"
 #include "core/themes.hpp"
 #include "ol/log.hpp"
 #include "ol/text.hpp"
@@ -48,14 +49,6 @@ bool isUsable(const Picture &picture) {
     return picture.data && picture.width > 0 && picture.height > 0;
 }
 
-/* One of our own that the loader brought, or an empty one. */
-Picture pictureAt(const char *url) {
-    if (sameText(url, urls::header)) {
-        return host()->header;
-    }
-    return sameText(url, urls::footer) ? host()->footer : artAt(url);
-}
-
 void *blurredScene(const void *creator, const void *args) {
     constexpr int32_t largest = 0x2000;
     const uint64_t manager = field(creator, values::creatorTextures);
@@ -70,6 +63,11 @@ void *blurredScene(const void *creator, const void *args) {
                 static_cast<uint32_t>(field(args, values::createArgsFlags)), 0x3fffff, 0, {.x = 0.0F, .y = 0.0F},
                 {.x = static_cast<float>(width), .y = static_cast<float>(height)});
 }
+
+/* Whether we hold one of the game's blur requests. */
+bool blurWanted;
+
+} // namespace
 
 void *newImage(const Picture &picture) {
     ImageSize size = {
@@ -97,11 +95,6 @@ void *newImage(const Picture &picture) {
     return image;
 }
 
-/* Whether we hold one of the game's blur requests. */
-bool blurWanted;
-
-} // namespace
-
 NumberedUrl::NumberedUrl(const char *start, int32_t number) {
     TextWriter(text_).append(start, number);
 }
@@ -128,7 +121,8 @@ void *createImage(const void *creator, const void *args, const void *url) {
     if (sameText(text, urls::blur)) {
         return blurredScene(creator, args);
     }
-    const Picture picture = pictureAt(text);
+    const Picture header = headerAt(text);
+    const Picture picture = isUsable(header) ? header : ownPictureAt(text);
     return isUsable(picture) ? newImage(picture) : nullptr;
 }
 

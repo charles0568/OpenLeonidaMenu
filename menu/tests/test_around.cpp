@@ -1,7 +1,9 @@
 #include "check.hpp"
+#include "fake_arrows.hpp"
 #include "fake_entities.hpp"
 #include "fake_natives.hpp"
 #include "recorded.hpp"
+#include "rows.hpp"
 
 #include "ol/ol.hpp"
 
@@ -16,7 +18,6 @@ using namespace ol;
 namespace {
 
 using Place = test::Recorded<natives::entitySetPosition>;
-using DrawBar = test::Recorded<menu::natives::drawBar>;
 using Objects = test::FakeEntities<4>;
 
 constexpr uint64_t cone = 0x3505fbfe0f42198f;
@@ -101,7 +102,7 @@ void openPage() {
     test::start();
     Objects::use(EntityKind::Object);
     Place::use();
-    DrawBar::use();
+    FakeArrows::use();
     drawables = {};
     fragments = {};
     test::put(menu::natives::screenPosition, screenPosition);
@@ -143,25 +144,24 @@ void openPage() {
     put(2, cone, 5.0F);
     put(3, unknown, 500.0F);
     test::openMenu();
-    CHECK(test::choose("Object Spooner Menu"));
+    CHECK(rows::choose("Objects & effects"));
 }
 
 } // namespace
 
 TEST(listsTheKindsOfObjectsAroundThePlayer) {
     openPage();
-    CHECK(test::choose("Objects around me"));
-    CHECK(test::shows("Traffic cone x2"));
-    CHECK(test::shows("Go there (5 m)"));
-    CHECK(test::shows("Go there (9 m)"));
-    CHECK(!test::shows("Go there (20 m)"));
-    CHECK(!test::shows("Go there (500 m)"));
+    CHECK(rows::choose("Copy or remove objects"));
+    CHECK(test::shows("Traffic cone x2 (5 m)"));
+    CHECK(test::shows("(9 m)"));
+    CHECK(!test::shows("(20 m)"));
+    CHECK(!test::shows("(500 m)"));
 }
 
 TEST(goesBesideTheNearestObjectOfAKind) {
     openPage();
-    CHECK(test::choose("Objects around me"));
-    CHECK(test::choose("Traffic cone x2"));
+    CHECK(rows::choose("Copy or remove objects"));
+    CHECK(rows::choose("Traffic cone x2 (5 m)"));
     test::frames(20);
     const Vec3 end = Place::argument<Vec3>(2);
     CHECK_EQUAL(end.x, fake::playerPosition.x + 3.5F);
@@ -170,11 +170,11 @@ TEST(goesBesideTheNearestObjectOfAKind) {
 
 TEST(deletesOneOrAllOfAKind) {
     openPage();
-    CHECK(test::choose("Objects around me"));
-    CHECK(test::select("Traffic cone x2"));
+    CHECK(rows::choose("Copy or remove objects"));
+    CHECK(rows::select("Traffic cone x2 (5 m)"));
     test::press(buttons::padRight);
     test::press(buttons::padRight);
-    CHECK(test::shows("Delete the nearest"));
+    CHECK(test::shows("Remove the nearest"));
     test::press(buttons::cross);
     CHECK((deleted == std::array{0, 0, 1, 0}));
     test::press(buttons::padRight);
@@ -185,13 +185,13 @@ TEST(deletesOneOrAllOfAKind) {
 TEST(leavesWhatSomeoneHoldsAlone) {
     openPage();
     attached = 2;
-    CHECK(test::choose("Objects around me"));
+    CHECK(rows::choose("Copy or remove objects"));
     CHECK(test::shows("Traffic cone"));
-    CHECK(test::shows("Go there (20 m)"));
+    CHECK(test::shows("(20 m)"));
     put(1, unknown, 20.0F);
-    CHECK(test::choose("Traffic cone"));
-    CHECK(test::game.help == "There is none of these left nearby.");
-    CHECK(test::choose("Look again"));
+    CHECK(rows::choose("Traffic cone (20 m)"));
+    CHECK(test::game.message == "There are none of these left nearby.");
+    CHECK(rows::choose("Look again"));
     CHECK(!test::shows("Traffic cone"));
 }
 
@@ -202,12 +202,12 @@ TEST(namesObjectsAsTheirModel) {
     put(0, barrier, 9.0F);
     archetypes[0].drawable = inDrawables | 2U;
     drawables[2] = &drawable;
-    CHECK(test::choose("Objects around me"));
+    CHECK(rows::choose("Copy or remove objects"));
     CHECK(test::shows("Barrier plastic 01c"));
     archetypes[0].drawable = inFragments | 1U;
     fragments[1] = &fragment;
     drawables[2] = nullptr;
-    CHECK(test::choose("Look again"));
+    CHECK(rows::choose("Look again"));
     CHECK(test::shows("Barrier plastic 01c"));
 }
 
@@ -217,32 +217,28 @@ TEST(keepsTheNumberOfAModelWithoutItsName) {
     put(0, barrier, 9.0F);
     archetypes[0].drawable = inDrawables | 2U;
     drawables[2] = &another;
-    CHECK(test::choose("Objects around me"));
+    CHECK(rows::choose("Copy or remove objects"));
     CHECK(!test::shows("Bench 01a"));
     drawables[2] = reinterpret_cast<const void *>(uintptr_t{0x28fda}); /* the number of the next free place */
-    CHECK(test::choose("Look again"));
+    CHECK(rows::choose("Look again"));
     CHECK(!test::shows("Bench 01a"));
 }
 
 TEST(marksTheObjectsOfTheSelectedRow) {
     openPage();
-    CHECK(test::choose("Objects around me"));
-    CHECK(test::select("Look again"));
+    CHECK(rows::choose("Copy or remove objects"));
+    CHECK(rows::select("Look again"));
     test::frame();
-    DrawBar::use();
+    CHECK_EQUAL(FakeArrows::inAFrame(), 0);
+    CHECK(rows::select("Traffic cone x2 (5 m)"));
     test::frame();
-    CHECK_EQUAL(DrawBar::count, 0);
-    CHECK(test::select("Traffic cone x2"));
-    test::frame();
-    DrawBar::use();
-    test::frame();
-    CHECK_EQUAL(DrawBar::count, 8);
-    CHECK(test::shows("5 m"));
+    CHECK_EQUAL(FakeArrows::inAFrame(), 2);
+    CHECK_EQUAL(FakeArrows::shown[0].place.x, fake::playerPosition.x + 5.0F);
+    CHECK(FakeArrows::shown[0].color != FakeArrows::shown[1].color);
+    CHECK(!test::shows("5 m &gt;"));
     test::press(buttons::circle);
     test::frame();
-    DrawBar::use();
-    test::frame();
-    CHECK_EQUAL(DrawBar::count, 0);
+    CHECK_EQUAL(FakeArrows::inAFrame(), 0);
 }
 
 TEST(pointsToAnObjectThatIsNotInThePicture) {
@@ -252,9 +248,8 @@ TEST(pointsToAnObjectThatIsNotInThePicture) {
         natives::cameraPosition,
         +[](NativeContext *context) { std::memcpy(context->result, &fake::playerPosition, sizeof(Vec3)); });
     test::put(addresses::cameraForward, &north);
-    CHECK(test::choose("Objects around me"));
-    CHECK(test::select("Traffic cone x2"));
+    CHECK(rows::choose("Copy or remove objects"));
+    CHECK(rows::select("Traffic cone x2 (5 m)"));
     test::frames(2);
     CHECK(test::shows("5 m &gt;"));
-    CHECK_EQUAL(DrawBar::count, 0);
 }

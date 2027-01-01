@@ -2,7 +2,6 @@
 #include "misc/misc.hpp"
 
 #include "common/map_mark.hpp"
-#include "common/second_press.hpp"
 #include "teleport/teleport.hpp"
 
 using namespace ol;
@@ -37,13 +36,10 @@ void keepZoom() {
  * some seconds. */
 class MapRevealer {
   public:
-    /* It is saved with the game, so the first press only asks. */
-    void press() {
-        if (isRunning() || !question_.confirms("This stays in your save. Press again to reveal the whole map.")) {
-            return;
+    void askToStart() {
+        if (!isRunning()) {
+            ask("Reveal the whole map?", "It is saved with your game and can't be undone.", [this] { start(); });
         }
-        next_ = 0;
-        showHelp("Revealing the map...");
     }
 
     void update() {
@@ -63,6 +59,11 @@ class MapRevealer {
     void reset() { *this = {}; }
 
   private:
+    void start() {
+        next_ = 0;
+        showHelp("Revealing the map...");
+    }
+
     /* Even twice this step finds all the areas. */
     static constexpr float step = 50.0F; /* metres */
     static constexpr float west = -10400.0F;
@@ -81,7 +82,6 @@ class MapRevealer {
     }
 
     int32_t next_ = places;
-    SecondPress question_;
 };
 
 MapRevealer revealer;
@@ -89,7 +89,11 @@ MapRevealer revealer;
 /* --- Marks of the menu ----------------------------------------------------------------------- */
 
 void removeMarks() {
-    showHelp(removeAllMapMarks() > 0 ? "The marks of the menu are gone." : "There are no marks of the menu.");
+    if (removeAllMapMarks() > 0) {
+        showHelp("The marks of the menu are gone.");
+    } else {
+        showProblem("There are no marks of the menu.");
+    }
 }
 
 /* --- The page -------------------------------------------------------------------------------- */
@@ -98,14 +102,17 @@ constexpr Setting settings[] = {
     {"minimap_zoom", minimapZoom, minimapZoomNames, 0},
 };
 
-constexpr Item items[] = {
+constexpr Item revealMapItems[] = {
+    Action("Reveal the whole map", [] { revealer.askToStart(); })
+        .needs(needs<menu::natives::mapReveal>)
+        .about("It stays in your save"),
+};
+
+constexpr Item mapItems[] = {
     minimapShapeItem,
     Choice("Minimap zoom", minimapZoom, minimapZoomNames)
         .needs(needs<menu::natives::minimapZoom>)
         .about("Far shows more of the map; does nothing with the shape Circle"),
-    Action("Reveal the whole map (for good)", [] { revealer.press(); })
-        .needs(needs<menu::natives::mapReveal>)
-        .about("It stays in your save, so you have to press it twice"),
     Toggle("Show the name of each area", showsAreaNames)
         .needs(needs<areaNamesNeeds>)
         .about("When you get to another part of the map"),
@@ -137,4 +144,5 @@ const Feature mapFeature = {
         },
 };
 
-const Page mapPage = {.title = "Map Menu", .items = items};
+const Rows revealMapRows = revealMapItems;
+const Rows mapRows = mapItems;

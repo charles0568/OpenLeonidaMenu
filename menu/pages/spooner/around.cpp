@@ -1,10 +1,11 @@
 #include "spooner/around.hpp"
 
 #include "common/catalog_name.hpp"
-#include "common/entity_box.hpp"
 #include "common/entity_data.hpp"
 #include "common/fixed_list.hpp"
 #include "common/model_name.hpp"
+#include "common/near_list.hpp"
+#include "common/screen_box.hpp"
 #include "ol/box.hpp"
 #include "spooner/objects.hpp"
 #include "spooner/spooner.hpp"
@@ -21,21 +22,19 @@ float distanceOf(uintptr_t object) {
 
 /* --- Showing where they are ------------------------------------------------------------------ */
 
-constexpr uint32_t nearestColor = 0xFFC83C;
-constexpr uint32_t otherColor = 0xF2F2F2;
-
 /* At the bottom, for one that the camera does not show. The sides may be under the menu. */
 void pointTo(const Entity &object) {
     constexpr float y = 1960.0F;
     constexpr float width = 500.0F;
     constexpr float height = 80.0F;
     constexpr int32_t size = 56;
+    constexpr uint32_t white = 0xFFFFFF;
     const Vec3 forward = cameraForward();
     const Vec3 right = {.x = forward.y, .y = -forward.x};
     const bool isRight = right.dot(objectPosition(object.object()) - cameraPosition()) > 0.0F;
     char text[24];
-    TextWriter out(text);
-    out.append(isRight ? "" : "< ").append(static_cast<int32_t>(distanceOf(object.object()))).append(" m");
+    ShownWriter out(text);
+    out.append(isRight ? "" : "< ").append(static_cast<int32_t>(distanceOf(object.object())), MenuText{" m"});
     out.append(isRight ? " >" : "");
     const TextBox place = {
         .x = (stageWidth - width) * 0.5F,
@@ -44,49 +43,22 @@ void pointTo(const Entity &object) {
         .height = height,
         .align = Align::Center,
     };
-    const TextSpan spans[] = {{.text = text, .size = size, .color = nearestColor}};
+    const TextSpan spans[] = {{.text = text, .size = size, .color = white}};
     showOverlayText(place, spans);
 }
 
-void markNearest(const Entity &object) {
-    constexpr float line = 8.0F;
-    ScreenBox box;
-    if (!findOnScreen(object, box)) {
-        pointTo(object);
-        return;
-    }
-    char text[24];
-    TextWriter(text).append(static_cast<int32_t>(distanceOf(object.object())), " m");
-    drawOutline(box, nearestColor, line);
-    writeBelow(box, text, nearestColor);
-}
-
-/* Around all objects of a kind, with the nearest one in another colour. */
-void markAll(uint64_t model) {
-    constexpr int32_t most = 24;
+/* All objects of a kind, with the nearest one in another color. */
+void pointAtAll(uint64_t model) {
     static uint64_t wanted;
-    static FixedList<Entity, most> found;
     wanted = model;
-    found.clear();
-    eachObjectNear(EntityKind::Object, reach, [](uintptr_t object) {
-        if (modelOf(object) == wanted && !isAttached(object) && !found.isFull()) {
-            found.add(Entity::of(object));
-        }
-    });
-    Entity nearest;
+    const NearEntities found = findNear(
+        EntityKind::Object, reach, [](uintptr_t object) { return modelOf(object) == wanted && !isAttached(object); });
     for (const Entity &object : found) {
-        if (!nearest || distanceOf(object.object()) < distanceOf(nearest.object())) {
-            nearest = object;
-        }
+        showArrow(object, object == found[0] ? Arrow::Chosen : Arrow::Other);
     }
-    for (const Entity &object : found) {
-        ScreenBox box;
-        if (object != nearest && findOnScreen(object, box)) {
-            drawOutline(box, otherColor);
-        }
-    }
-    if (nearest) {
-        markNearest(nearest);
+    ScreenPoint point;
+    if (!found.isEmpty() && !findPoint(objectPosition(found[0].object()), point)) {
+        pointTo(found[0]);
     }
 }
 
@@ -111,8 +83,8 @@ class ObjectKinds {
     void markSelected() const {
         const Item *const selected = selectedItem();
         for (int32_t i = 0; i < kinds_.size(); i++) {
-            if (selected == &items_[i + 1]) {
-                markAll(kinds_[i].model);
+            if (selected == &items_[i]) {
+                pointAtAll(kinds_[i].model);
             }
         }
     }
@@ -125,7 +97,9 @@ class ObjectKinds {
   private:
     static constexpr int32_t mostKinds = 48;
 
-    enum Act : uint8_t { Go, Copy, DeleteNearest, DeleteAll, End };
+    enum Act : uint8_t { Go, Copy, DeleteNearest, DeleteAll };
+
+    static constexpr const char *acts[] = {"Go there", "Make a copy", "Remove the nearest", "Remove all", nullptr};
 
     struct Kind {
         uintptr_t nearest = 0; /* when the list was made */
@@ -133,9 +107,7 @@ class ObjectKinds {
         float distance = 0.0F; /* of the nearest one */
         int32_t count = 0;
         int32_t act = Go;
-        char name[36] = {};
-        char go[24] = {};
-        const char *acts[End + 1] = {};
+        char name[48] = {};
     };
 
     void add(uintptr_t object, uint64_t model, float distance) {
@@ -166,7 +138,6 @@ class ObjectKinds {
     }
 
     void writeRows() {
-        items_[0] = Action("Look again", [] { found().collect(); }).needs(rowNeeds);
         for (int32_t i = 0; i < kinds_.size(); i++) {
             Kind &kind = kinds_[i];
             TextWriter name(kind.name);
@@ -178,13 +149,11 @@ class ObjectKinds {
             if (kind.count > 1) {
                 name.append(" x", kind.count);
             }
-            TextWriter(kind.go).append("Go there (", static_cast<int32_t>(kind.distance), " m)");
-            kind.acts[Go] = kind.go;
-            kind.acts[Copy] = "Make a copy";
-            kind.acts[DeleteNearest] = "Delete the nearest";
-            kind.acts[DeleteAll] = "Delete all";
-            items_[i + 1] = Choice(kind.name, kind.act, kind.acts).onConfirm(use).with(&kind).needs(rowNeeds);
+            name.append(" (", static_cast<int32_t>(kind.distance), " m)");
+            items_[i] = Choice(kind.name, kind.act, acts).onConfirm(use).with(&kind).needs(rowNeeds);
         }
+        items_[kinds_.size()] =
+            Action("Look again", [] { found().collect(); }).needs(rowNeeds).about("Fills this list again");
     }
 
     /* Looks for them again, because the world has changed since the page was opened. */
@@ -234,7 +203,7 @@ class ObjectKinds {
         }
         const Entity object = nearest(kind.model);
         if (!object) {
-            showHelp("There is none of these left nearby.");
+            showProblem("There are none of these left nearby.");
         } else if (kind.act == Go) {
             goTo(object);
         } else if (kind.act == DeleteNearest) {
@@ -252,7 +221,7 @@ class ObjectKinds {
 };
 
 void frame() {
-    if (areKnown(needs<nearbyNeeds, screenBoxNeeds, menu::addresses::entityAttachment>)) {
+    if (areKnown(needs<nearbyNeeds, arrowNeeds, menu::natives::screenPosition, menu::addresses::entityAttachment>)) {
         ObjectKinds::found().markSelected();
     }
 }
@@ -262,6 +231,6 @@ void frame() {
 const Feature aroundFeature = {.frame = frame};
 
 Page aroundPage = {
-    .title = "Objects around me",
+    .title = "Copy or remove objects",
     .opened = [](const Page & /*page*/) { ObjectKinds::found().collect(); },
 };

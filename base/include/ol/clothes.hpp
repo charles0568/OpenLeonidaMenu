@@ -144,10 +144,41 @@ enum class TattooArea : uint8_t {
 
 enum class MadeFor : uint8_t { Anyone, Men, Women };
 
+/* The colours that the game sorts garments by. */
+enum class ClothesColour : uint32_t {
+    Unknown = 0,
+    Black = textKeyOf("black"),
+    Grey = textKeyOf("grey"),
+    HeatherGrey = textKeyOf("heather_grey"),
+    White = textKeyOf("white"),
+    Silver = textKeyOf("silver"),
+    Cream = textKeyOf("cream"),
+    Beige = textKeyOf("beige"),
+    Khaki = textKeyOf("khaki"),
+    Brown = textKeyOf("brown"),
+    Olive = textKeyOf("olive"),
+    Green = textKeyOf("green"),
+    Blue = textKeyOf("blue"),
+    Navy = textKeyOf("navy"),
+    Purple = textKeyOf("purple"),
+    Pink = textKeyOf("pink"),
+    Red = textKeyOf("red"),
+    Orange = textKeyOf("orange"),
+    Yellow = textKeyOf("yellow"),
+    Gold = textKeyOf("gold"),
+};
+
+/* What a garment can hide of a head. */
+enum class HeadPart : uint32_t {
+    Hair = textKeyOf("hair_concealed"),
+    Eyes = textKeyOf("eyes_concealed"),
+    Face = textKeyOf("face_concealed"),
+};
+
 struct ClothesPiece {
     uint32_t id = 0;
     ClothesSlot slot = ClothesSlot::None;
-    uint32_t style = 0; /* one of several ways to wear it, or 0 for the usual one */
+    uint32_t style = 0; /* one of several ways to wear it, or 0 for one that looks right and covers the body */
     MadeFor madeFor = MadeFor::Anyone;
 
     /* Whether there is one. */
@@ -167,8 +198,22 @@ const char *nameOf(const ClothesPiece &piece);
 /* What sets pieces of the same name apart, or nullptr. */
 const char *colourOf(const ClothesPiece &piece);
 
+/* What most of it looks like, the same in every language. Unknown for about one garment in ten. */
+ClothesColour mainColourOf(const ClothesPiece &piece);
+
+/* The same, but a garment without one gets the main colour of most garments that share its colourOf text. Still Unknown
+ * for most that no shop has. This goes through all items of the game, so do not do it in every frame. */
+ClothesColour likelyColourOf(const ClothesPiece &piece);
+
+/* Whether nobody can see a part of the head behind a piece, in the way that it is worn. */
+bool hides(const ClothesPiece &piece, HeadPart part);
+
 /* The picture that the game shows for it in a shop. Hair, piercings, grillz and some tattoos have one, others none. */
 Texture pictureOf(const ClothesPiece &piece);
+
+/* Whether a bottom in this slot stays on with these shoes. The game takes every one off for motocross boots, and all
+ * but shorts and skirts for knee-high ones. */
+bool goesWith(const ClothesPiece &shoes, ClothesSlot bottom);
 
 /* All that the game's shops have for a slot and for men or women, in `room`, or else everything in the game that goes
  * there, which has no names. Returns what was used of the room. This goes through all items of the game, so do it when
@@ -201,14 +246,24 @@ class Clothes {
     /* Whether they wear clothes for men or for women. */
     [[nodiscard]] MadeFor madeFor() const;
 
-    /* Takes off what is in some slots and puts on some pieces, which also replace what is in their slots. The pieces of
-     * one change stay together, such as a shirt and a jacket. Whoever is dressed gets some clothes instead of being
-     * left without. This takes some frames. Leaves out what the game refuses. Returns false when nothing is left, or
-     * when the last change is still on its way. */
-    bool change(List<const ClothesPiece> putOn, List<const ClothesSlot> takeOff) const;
+    /* Whether they wear enough to go out. False too for clothes in slots that this file does not have. */
+    [[nodiscard]] bool isDressed() const;
 
-    bool putOn(const ClothesPiece &piece) const { return change({&piece, 1}, {}); }
-    bool takeOff(ClothesSlot slot) const { return change({}, {&slot, 1}); }
+    /* Whether they would be covered in a piece. False for one that is always open, unless they wear something under it.
+     */
+    [[nodiscard]] bool isCoveredBy(const ClothesPiece &piece) const;
+
+    /* Takes off what is in some slots and puts on some pieces, which also replace what is in their slots. The pieces of
+     * one change stay together, such as a shirt and a jacket. With `keepDressed`, whoever is dressed gets some clothes
+     * instead of being left without. What does not go with a new piece then makes room, and gets something in its place
+     * that does. This takes some frames. For a piece that the game refuses, the old one stays on. Returns false when
+     * nothing is left, or when the last change is still on its way. */
+    bool change(List<const ClothesPiece> putOn, List<const ClothesSlot> takeOff, bool keepDressed = true) const;
+
+    bool putOn(const ClothesPiece &piece, bool keepDressed = true) const {
+        return change({&piece, 1}, {}, keepDressed);
+    }
+    bool takeOff(ClothesSlot slot, bool keepDressed = true) const { return change({}, {&slot, 1}, keepDressed); }
 
     /* Takes off all clothes and accessories, without putting anything back on. */
     bool strip() const;
@@ -220,10 +275,35 @@ class Clothes {
         listOf<natives::outfitDraftCreate, natives::outfitDraftCopy, natives::outfitDraftAdd,
                natives::outfitDraftRemove, natives::outfitDraftFree, natives::outfitLoaded, natives::pedWear,
                addresses::outfitDrafts, addresses::outfitDraftLoad, addresses::outfitPieces, addresses::outfitPieceFind,
-               addresses::personLook, addresses::itemCatalog, addresses::entityObject>;
+               addresses::outfitClashes, addresses::personLook, addresses::itemCatalog, addresses::entityObject>;
 
   private:
     Entity wearer_;
+};
+
+/* The body armour in the wardrobe of a character. In the inventory of the game a player can take off only this, and
+ * only while the game knows that it is worn. */
+class OwnArmour {
+  public:
+    explicit constexpr OwnArmour(const Entity &owner) : owner_(owner) {}
+
+    /* The one that the game puts on them, or an empty one when they have none that fits what they wear. */
+    [[nodiscard]] ClothesPiece piece() const;
+
+    /* Puts one into their wardrobe, without a message. It is there some frames later. Returns false when the game
+     * refuses, for everybody without a wardrobe, and for a piece that is not made for the character. */
+    bool give(const ClothesPiece &piece) const;
+
+    /* Tells the game that they wear a piece of theirs. Returns false when it is not theirs. */
+    bool markWorn(const ClothesPiece &piece) const;
+
+    static constexpr auto needs =
+        listOf<natives::inventoryChangeBegin, natives::inventoryChangeAdd, natives::inventoryChangeCommit,
+               natives::inventoryUseItem, addresses::inventoryOf, addresses::noRequest, addresses::outfitPieces,
+               addresses::outfitPieceFind, addresses::personLook, addresses::itemCatalog, addresses::entityObject>;
+
+  private:
+    Entity owner_;
 };
 
 } // namespace ol

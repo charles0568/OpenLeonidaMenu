@@ -2,6 +2,7 @@
 #include "fake_car.hpp"
 #include "fake_entities.hpp"
 #include "recorded.hpp"
+#include "rows.hpp"
 
 #include "core/spawn.hpp"
 #include "ol/ol.hpp"
@@ -64,50 +65,74 @@ void openProtection() {
     Vehicles::set(0, kindField, EntityKind::Vehicle);
     Vehicles::set(0, placeField, fake::playerPosition);
     test::openMenu();
-    CHECK(test::choose("Vehicle Menu"));
-    CHECK(test::choose("Protection"));
+    CHECK(rows::choose("Vehicles"));
+    CHECK(rows::choose("Protection"));
 }
 
 } // namespace
 
 TEST(leavesOpenCarsAlone) {
     openProtection();
-    CHECK(test::choose("Steal locked cars"));
+    CHECK(rows::choose("Steal locked vehicles"));
     test::frames(20);
     CHECK_EQUAL(Lock::count, 0);
     CHECK_EQUAL(AllowEntry::count, 0);
     CHECK_EQUAL(AllowPrompt::count, 0);
     CHECK_EQUAL(SetSeal::count, 0);
-    CHECK(test::choose("Steal locked cars"));
+    CHECK(rows::choose("Steal locked vehicles"));
 }
 
 TEST(opensALockedCarAndLocksItAgain) {
     openProtection();
     setData<uint32_t>(lockField, 3);
     setData<uint32_t>(flagsField, 1U << 27U);
-    CHECK(test::choose("Steal locked cars"));
+    CHECK(rows::choose("Steal locked vehicles"));
     test::frames(20);
     CHECK(Lock::count > 0);
     CHECK_EQUAL(Lock::args[2].u, 1);
     CHECK_EQUAL(AllowEntry::args[2].u, 1);
     CHECK_EQUAL(AllowPrompt::count, 0);
 
-    CHECK(test::choose("Steal locked cars"));
+    CHECK(rows::choose("Steal locked vehicles"));
     CHECK_EQUAL(Lock::args[2].u, 3);
     CHECK_EQUAL(AllowEntry::args[2].u, 0);
     CHECK_EQUAL(AllowPrompt::count, 0);
     CHECK_EQUAL(SetSeal::count, 0);
 }
 
+TEST(opensAParkedCarWithoutBreakingIn) {
+    openProtection();
+    setData<uint32_t>(lockField, 7);
+    CHECK(rows::choose("Steal locked vehicles"));
+    test::frames(20);
+    CHECK_EQUAL(Lock::args[2].u, 1);
+    CHECK(rows::choose("Steal locked vehicles"));
+    CHECK_EQUAL(Lock::args[2].u, 7);
+}
+
+TEST(startsACarWithoutHackingIt) {
+    constexpr uint32_t needsHack = 1U << 19U;
+    constexpr uint32_t other = 1U << 2U;
+    openProtection();
+    setData<uint32_t>(flagsField, needsHack | other);
+    const auto flags = [] { return memory::read<uint32_t>(dataOf(0) + flagsField); };
+    CHECK(rows::choose("Steal locked vehicles"));
+    test::frames(20);
+    CHECK_EQUAL(flags(), other);
+    CHECK_EQUAL(Lock::count, 0);
+    CHECK(rows::choose("Steal locked vehicles"));
+    CHECK_EQUAL(flags(), needsHack | other);
+}
+
 TEST(opensASealedCar) {
     openProtection();
     setData<uint32_t>(lockField, 20);
     setData<uint32_t>(flagsField, 1U << 13U);
-    CHECK(test::choose("Steal locked cars"));
+    CHECK(rows::choose("Steal locked vehicles"));
     test::frames(20);
     CHECK_EQUAL(Lock::args[2].u, 1);
     CHECK_EQUAL(SetSeal::args[2].u, 0);
-    CHECK(test::choose("Steal locked cars"));
+    CHECK(rows::choose("Steal locked vehicles"));
     CHECK_EQUAL(Lock::args[2].u, 20);
     CHECK_EQUAL(SetSeal::args[2].u, 1);
 }
@@ -116,18 +141,19 @@ TEST(leavesLocksAloneWhileDriving) {
     openProtection();
     setData<uint32_t>(lockField, 2);
     PedVehicle::result = Vehicles::handle(0).lo;
-    CHECK(test::choose("Steal locked cars"));
+    CHECK(rows::choose("Steal locked vehicles"));
     test::frames(20);
     CHECK_EQUAL(Lock::count, 0);
-    CHECK(test::choose("Steal locked cars"));
+    CHECK(rows::choose("Steal locked vehicles"));
 }
 
 TEST(leavesAStolenCarOpen) {
     openProtection();
     setData<uint32_t>(lockField, 3);
-    CHECK(test::choose("Steal locked cars"));
+    CHECK(rows::choose("Steal locked vehicles"));
     test::frames(20);
     CHECK_EQUAL(Lock::args[2].u, 1);
+    setData<uint32_t>(lockField, 1); /* as the game does then */
 
     test::put(
         natives::pedVehicle, +[](NativeContext *context) {
@@ -136,7 +162,7 @@ TEST(leavesAStolenCarOpen) {
         });
     test::frames(2);
     PedVehicle::use();
-    CHECK(test::choose("Steal locked cars"));
+    CHECK(rows::choose("Steal locked vehicles"));
     CHECK_EQUAL(Lock::args[2].u, 1);
 }
 
@@ -157,8 +183,8 @@ TEST(aSpawnedCarHasNoTracker) {
 
 TEST(tellsWhetherATrailerIsOn) {
     using LastVehicle = test::Recorded<natives::lastVehicle>;
-    using Attach = test::Recorded<menu::natives::vehicleAttachTrailer>;
-    using HasTrailer = test::Recorded<menu::natives::vehicleHasTrailer>;
+    using Attach = test::Recorded<natives::vehicleAttachTrailer>;
+    using HasTrailer = test::Recorded<natives::vehicleHasTrailer>;
     openProtection();
     LastVehicle::use();
     LastVehicle::result = Vehicles::handle(1).lo;
@@ -170,13 +196,13 @@ TEST(tellsWhetherATrailerIsOn) {
             std::memcpy(context->result, &fake::playerPosition, sizeof fake::playerPosition);
         });
     test::press(buttons::circle);
-    CHECK(test::choose("Towing"));
-    CHECK(test::choose("Attach nearest trailer"));
+    CHECK(rows::choose("Towing & carrying"));
+    CHECK(rows::choose("Attach nearest trailer"));
     CHECK_EQUAL(Attach::count, 1);
     CHECK_EQUAL(Attach::args[2].u, Vehicles::handle(0).lo);
     HasTrailer::result = 1;
     test::frames(25);
-    CHECK(test::game.help != "The trailer is on.");
+    CHECK(test::game.message != "The trailer is on.");
     test::frames(10);
-    CHECK_EQUAL(test::game.help, "The trailer is on.");
+    CHECK_EQUAL(test::game.message, "The trailer is on.");
 }

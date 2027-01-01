@@ -1,8 +1,10 @@
 #include "core/preview.hpp"
 #include "core/texture_abi.hpp"
 
+#include "core/own_pictures.hpp"
 #include "core/panel.hpp"
 #include "core/texture_names.hpp"
+#include "core/view.hpp"
 #include "ol/game.hpp"
 #include "ol/memory.hpp"
 #include "ol/native.hpp"
@@ -103,12 +105,21 @@ Texture shown;    /* the last one that was ready */
 float shownRatio; /* how much wider than high it is */
 Drawing lastDrawing;
 bool drawn;
+PictureFacts facts; /* of the selected item */
 
 Texture pictureAt(const Page &page, int32_t index) {
     if (!page.picture || !page.items.contains(index) || page.items[index].kind() == ItemKind::Section) {
         return {};
     }
     return page.picture(page.items[index]);
+}
+
+PictureFacts factsAt(const Page &page, int32_t index) {
+    PictureFacts out;
+    if (page.facts) {
+        page.facts(out, page.items[index]);
+    }
+    return out;
 }
 
 /* The largest box of this shape in the middle of a place. */
@@ -159,10 +170,29 @@ void resetPreview() {
     wanted = {};
     shown = {};
     drawn = false;
+    facts = {};
 }
 
 bool isPreviewVisible() {
     return wanted.name != 0;
+}
+
+uint64_t ownPreview() {
+    return isOwnPicture(wanted.name) ? wanted.name : 0;
+}
+
+const PictureFacts &pictureFacts() {
+    return facts;
+}
+
+void PictureFacts::addBar(const char *label, const char *value, float fill) {
+    if (barCount == mostBars) {
+        return;
+    }
+    Bar &bar = bars[barCount++];
+    ShownWriter(bar.label).append(MenuText{label});
+    TextWriter(bar.value).append(value);
+    bar.fill = clamp(fill, 0.0F, 1.0F);
 }
 
 PictureState loadPicture(uint64_t name) {
@@ -187,8 +217,8 @@ bool lastPreviewDrawing(Drawing &out) {
     return drawn;
 }
 
-/* The game empties the list of a frame before it runs the scripts, but some of them run earlier, and sometimes the
- * frame hook is not called at all. What the tick drew is then missing in that frame. */
+/* The game empties the list of a frame before it runs the scripts, but some of them run earlier. What the tick drew
+ * after one of those is missing in that frame. */
 void restorePreview(const Drawing &drawing) {
     DrawList &list = drawListOf(addresses::frameDrawn);
     const uint32_t count = list.count;
@@ -203,16 +233,24 @@ void restorePreview(const Drawing &drawing) {
     }
 }
 
-void updatePreview(const Navigation &navigation, const Theme &theme) {
+void updatePreview(const Navigation &navigation, const Theme &theme, float opacity) {
     if (!canDraw()) {
         return;
     }
     const Navigation::Level &level = navigation.top();
-    wanted = navigation.isOpen() && theme.showsPictures ? pictureAt(*level.page, level.cursor) : Texture{};
-    if (!cache.use(wanted.name)) {
+    const bool isFadingOut = !isMenuShown(navigation) && opacity > 0.0F;
+    wanted = isMenuShown(navigation) && theme.showsPictures && !isPickingColor() ? pictureAt(*level.page, level.cursor)
+                                                                                 : Texture{};
+    if (isFadingOut) {
+        cache.use(shown.name);
+    } else if (isOwnPicture(wanted.name)) {
+        facts = factsAt(*level.page, level.cursor);
+        shown = {};
+    } else if (!cache.use(wanted.name)) {
         wanted = {};
         shown = {};
     } else {
+        facts = factsAt(*level.page, level.cursor);
         cache.use(pictureAt(*level.page, level.cursor + 1).name);
         cache.use(pictureAt(*level.page, level.cursor - 1).name);
         if (shown.name != wanted.name && cache.isLoaded(wanted.name)) {
@@ -224,9 +262,9 @@ void updatePreview(const Navigation &navigation, const Theme &theme) {
     cache.releaseUnused();
     drawn = drawn && shown.name != 0;
     if (shown.name != 0) {
-        constexpr int32_t opaque = 255;
-        const Box place = Card(theme, Panel(theme, navigation.visibleRows())).picture;
-        if (const Drawing *const drawing = draw(shown.name, fitted(place, shownRatio), opaque)) {
+        const auto alpha = static_cast<int32_t>(255.0F * opacity);
+        const Box place = Card(theme, Panel(theme, navigation.visibleRows()), facts.barCount).picture;
+        if (const Drawing *const drawing = draw(shown.name, fitted(place, shownRatio), alpha)) {
             lastDrawing = *drawing;
             drawn = true;
         }

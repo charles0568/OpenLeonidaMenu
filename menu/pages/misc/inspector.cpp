@@ -1,5 +1,6 @@
 #include "misc/misc.hpp"
 
+#include "common/arrow.hpp"
 #include "common/entity_name.hpp"
 #include "misc/nearby_pages.hpp"
 #include "spooner/peds.hpp"
@@ -89,7 +90,7 @@ template <void (*write)(TextWriter &out)> constexpr Item about(const char *label
 }
 
 void writeKind(TextWriter &out) {
-    out.append(kindOf(target));
+    out.append(MenuText{kindOf(target)});
 }
 
 void writeName(TextWriter &out) {
@@ -97,7 +98,7 @@ void writeName(TextWriter &out) {
     if (name) {
         out.append(name);
     } else if (target.kind() != EntityKind::Object || !writeModelName(out, target.object())) {
-        out.append("Not in the lists");
+        out.write("Not in the lists");
     }
 }
 
@@ -110,12 +111,12 @@ void writeHealth(TextWriter &out) {
 }
 
 void writeDistance(TextWriter &out) {
-    out.appendFixed(target.distanceTo(Player::current()), 1).append(" m");
+    out.appendFixed(target.distanceTo(Player::current()), 1).append(MenuText{" m"});
 }
 
 void writeSpeed(TextWriter &out) {
     constexpr float toKilometresPerHour = 3.6F;
-    out.append(static_cast<int32_t>(target.speed() * toKilometresPerHour)).append(" km/h");
+    out.append(static_cast<int32_t>(target.speed() * toKilometresPerHour)).append(MenuText{" km/h"});
 }
 
 /* Below the crosshair. */
@@ -125,15 +126,15 @@ void showOnScreen() {
     constexpr uint32_t white = 0xFFFFFF;
     constexpr uint32_t grey = 0xC8C8C8;
     const char *const name = listedName(target);
-    const TextSpan nameSpans[] = {{.text = name ? name : kindOf(target), .size = 40, .color = white}};
+    const TextSpan nameSpans[] = {{.text = name ? name : shownText(kindOf(target)), .size = 40, .color = white}};
     showOverlayText(nameBox, nameSpans);
 
     char more[96];
-    TextWriter out(more);
+    ShownWriter out(more);
     writeModel(out);
     out.append("   ");
     writeDistance(out);
-    out.append("   health ");
+    out.write("   health ");
     writeHealth(out);
     const TextSpan moreSpans[] = {{.text = more, .size = 30, .color = grey}};
     showOverlayText(moreBox, moreSpans);
@@ -141,10 +142,14 @@ void showOnScreen() {
 
 void frame() {
     constexpr uint32_t pageFrames = 2;
-    if (!isOnScreen && frameNumber() - shownFrame > pageFrames) {
+    const bool isPageShown = frameNumber() - shownFrame <= pageFrames;
+    if (!isOnScreen && !isPageShown) {
         return;
     }
     look();
+    if (isPageShown) {
+        showArrow(target);
+    }
     if (isOnScreen && target) {
         showOnScreen();
     }
@@ -157,13 +162,13 @@ template <void (*act)()> void withTarget() {
     if (target) {
         act();
     } else {
-        showHelp("There is nothing to use this on.");
+        showProblem("There is nothing to use this on.");
     }
 }
 
 void remove() {
     if (!target.remove()) {
-        showHelp("The vehicle you are in stays.");
+        showProblem("The vehicle you are in stays.");
     }
 }
 
@@ -211,16 +216,12 @@ constexpr Item items[] = {
         .needs(needs<findNeeds>)
         .about("Also shows it below the crosshair while the menu is closed"),
     Section("What it is"),
-    about<writeKind>("Kind").needs(needs<findNeeds>),
+    about<writeKind>("Kind").needs(needs<findNeeds>).about("Whether it is a person, an animal, a vehicle or an object"),
     about<writeName>("Name").needs(needs<findNeeds>),
-    about<writeModel>("Model").needs(needs<findNeeds>),
+    about<writeModel>("Model").needs(needs<findNeeds>).about("The number by which the game knows it"),
     about<writeHealth>("Health").needs(needs<findNeeds>),
     about<writeDistance>("Distance").needs(needs<findNeeds>),
     about<writeSpeed>("Speed").needs(needs<findNeeds>),
-    Section("Everything around me"),
-    Submenu("People nearby", nearbyPeoplePage).icon(icons::people),
-    Submenu("Vehicles nearby", nearbyVehiclesPage).icon(icons::car),
-    Submenu("Objects nearby", nearbyObjectsPage),
     Section("What to do with it"),
     Action("Make a copy", withTarget<copy>)
         .needs(needs<findNeeds, vehicleNeeds, personNeeds, propNeeds>)
@@ -231,8 +232,12 @@ constexpr Item items[] = {
     Action("Let go", withTarget<[] { hold(false); }>)
         .needs(needs<findNeeds, menu::natives::entityHold, natives::entityFreeze>)
         .about("It can move again after Freeze"),
-    Action("Push away", withTarget<pushAway>).needs(needs<findNeeds, natives::entitySetVelocity>),
-    Action("Delete", withTarget<remove>).needs(needs<findNeeds, Entity::removeNeeds>),
+    Action("Push away", withTarget<pushAway>)
+        .needs(needs<findNeeds, natives::entitySetVelocity>)
+        .about("It flies away from you"),
+    Action("Remove", withTarget<remove>)
+        .needs(needs<findNeeds, Entity::removeNeeds>)
+        .about("It is gone at once; not the vehicle you are in"),
 };
 
 } // namespace
@@ -243,4 +248,4 @@ Entity inspectedEntity() {
 
 const Feature inspectorFeature = {.settings = settings, .init = [] { target = {}; }, .frame = frame};
 
-const Page inspectorPage = {.title = "Inspector Menu", .items = items};
+const Page inspectorPage = {.title = "What I look at", .items = items};

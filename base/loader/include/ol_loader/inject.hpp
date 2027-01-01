@@ -21,6 +21,9 @@ namespace ol::loader {
  */
 std::optional<uint64_t> mapNearCode(const Game &game, const SharedMemory &memory);
 
+/* A free place of this size for it, or nothing when all are taken. */
+std::optional<uint64_t> choosePlace(const Game &game, size_t size);
+
 /* Where the parts of the core are in the game. */
 struct LoadedCore {
     static constexpr size_t trampolinesSize = 0x400;
@@ -36,6 +39,9 @@ struct LoadedCore {
     uint64_t sound;
     size_t codeSize; /* from the trampolines on, everything that is code */
 };
+
+/* Whether loadCore would find a place in the game. The menus that were loaded before keep theirs. */
+bool hasRoomForCore(const Game &game);
 
 /* Puts the core, its host table and the images in shared memory, and lets the game have it. In a game that hides its
  * code, the core cannot be run yet. */

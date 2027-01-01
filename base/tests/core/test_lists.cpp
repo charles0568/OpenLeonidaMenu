@@ -26,6 +26,12 @@ TEST(hashesNamesLikeTheGame) {
     CHECK_EQUAL(textKeyOf("weaponspec_melee_crowbar_01a"), static_cast<uint32_t>(Weapon::Crowbar));
 }
 
+TEST(namesInScriptsCountCapitalLetters) {
+    CHECK_EQUAL(scriptNameOf("QuitInstancedMission"), 0xa8cac2a0U);
+    CHECK_EQUAL(scriptNameOf("_quitMissionEnabled"), 0xbcfbfd5aU);
+    CHECK_EQUAL(textKeyOf("QuitInstancedMission"), 0xc9738cd6U);
+}
+
 TEST(everyVehicleIsInAGroup) {
     int32_t total = 0;
     for (int32_t i = 0; i < vehicleKinds; i++) {

@@ -1,5 +1,4 @@
 #include "common/fight.hpp"
-#include "common/slow_motion.hpp"
 #include "teleport/teleport.hpp"
 #include "world/blood.hpp"
 #include "world/fans.hpp"
@@ -75,7 +74,7 @@ void strikeAim() {
     if (cameraRay(reach, end) && end.hit) {
         strike(end.position);
     } else {
-        showHelp("Look at something closer.");
+        showProblem("Look at something closer.");
     }
 }
 
@@ -113,7 +112,7 @@ void updateChaos() {
     static uint32_t nextEvent;
     const uint32_t now = frameNumber();
     if (now < slowUntil) {
-        slowMotion::useNow();
+        World::slowDown(0.5F);
     }
     if (!chaosOn) {
         nextEvent = now + framesPerSecond;
@@ -149,7 +148,7 @@ class Nuke {
         if (blastWaypoint(ExplosionKind::Plane, 1.0F, 0.0F)) {
             blastsLeft_ = blasts;
         } else {
-            showHelp("Set a waypoint on the map first.");
+            showProblem("Set a waypoint on the map first.");
         }
     }
 
@@ -213,46 +212,64 @@ constexpr auto launchNeeds = listOf<nearbyNeeds, Entity::velocityNeeds, natives:
 constexpr auto strikeNeeds = listOf<menu::natives::lightning, natives::explosion>;
 constexpr const OffsetId *waypointNeeds = needs<natives::explosion, menu::addresses::waypoint>;
 
-constexpr Item items[] = {
-    Toggle("Chaos mode", chaosOn)
-        .needs(needs<launchNeeds, strikeNeeds, natives::vehicleStartEngine>)
-        .about("Something bad happens again and again, such as lightning or explosions"),
-    Number("Chaos every (s)", chaosSeconds, chaosRange).about("For Chaos mode: the time between two events"),
-    Choice("Ped chaos", pedChaos::choice, pedChaos::names)
-        .needs(needs<nearbyNeeds, fightNeeds>)
-        .about("Riot: people fight each other; Aggressive: they attack you; Purge: both"),
-    Action("Arm nearby peds", pedChaos::armNearby)
-        .needs(needs<nearbyNeeds, Inventory::weaponNeeds>)
-        .about("People on foot within 60 m get a gun"),
-    Choice("Blood", blood::amount, blood::names).needs(needs<bloodNeeds>),
-    Toggle("Massacre", massacre)
-        .needs(needs<nearbyNeeds, natives::entitySetHealth>)
-        .about("People within 60 m die one after another, but not those close to you"),
-    Toggle("Jump-around", jumping)
-        .needs(needs<Player::teleportNeeds>)
-        .about("Takes you to a random place 25 to 60 m away every 3 seconds"),
-    Toggle("Waypoint blasts", waypointBlasts).needs(waypointNeeds).about("Rockets keep exploding around your waypoint"),
-    Toggle("Fans around me", fansOn).needs(needs<fansNeeds>).about("People nearby run to you and cheer"),
-    Section("Mayhem"),
-    Action("Launch everything into the sky", launchAll)
-        .needs(needs<launchNeeds>)
-        .about("All cars and people within 80 m, once"),
-    Toggle("Launch everything (loop)", launching).needs(needs<launchNeeds>).about("The same every 2 seconds"),
-    Action("Nuke the waypoint", [] { nuke.start(); })
-        .needs(waypointNeeds)
-        .about("A big explosion at your waypoint on the map"),
-    Section("Lightning"),
-    Action("Lightning strike (aim)", strikeAim)
+constexpr Item lightningItems[] = {
+    Action("Lightning strike", strikeAim)
         .needs(needs<strikeNeeds, cameraRayNeeds>)
         .about("Hits the place you look at, up to 300 m away"),
     Toggle("Lightning storm", storm)
         .needs(needs<strikeNeeds, nearbyNeeds>)
         .about("Lightning hits people around you every 3 seconds"),
-    Section("Zombies"),
+};
+
+constexpr Item chaosItems[] = {
+    Toggle("Chaos mode", chaosOn)
+        .needs(needs<launchNeeds, strikeNeeds, natives::vehicleStartEngine>)
+        .about("Something bad happens again and again, such as lightning or explosions"),
+    Number("Chaos every", chaosSeconds, chaosRange, " s").partOf(chaosOn).about("The time between two events"),
+    Choice("Wild people", pedChaos::choice, pedChaos::names)
+        .foundBy("ped chaos riot")
+        .needs(needs<nearbyNeeds, fightNeeds>)
+        .about("Riot: people fight each other; Aggressive: they attack you; Purge: both"),
+    Action("Arm people nearby", pedChaos::armNearby)
+        .foundBy("peds weapons")
+        .needs(needs<nearbyNeeds, Inventory::weaponNeeds>)
+        .about("Everybody on foot within 60 m gets a gun"),
+    Choice("Blood", blood::amount, blood::names)
+        .needs(needs<bloodNeeds>)
+        .about("How much of it there is when somebody gets hurt"),
+    Toggle("Massacre", massacre)
+        .needs(needs<nearbyNeeds, natives::entitySetHealth>)
+        .about("People within 60 m die one after another, but not those close to you"),
+    Toggle("Random teleports", jumping)
+        .foundBy("jump around")
+        .needs(needs<Player::teleportNeeds>)
+        .about("Takes you to a random place 25 to 60 m away every 3 seconds"),
+    Toggle("Fans around me", fansOn).needs(needs<fansNeeds>).about("People nearby run to you and cheer"),
+};
+
+constexpr Item bigBangItems[] = {
+    Action("Launch everything into the sky", launchAll)
+        .needs(needs<launchNeeds>)
+        .about("All vehicles and people within 80 m, once"),
+    Toggle("Keep launching everything", launching)
+        .needs(needs<launchNeeds>)
+        .about("Everything within 80 m flies up again every 2 seconds"),
+    Action("Nuke the waypoint", [] { nuke.start(); })
+        .needs(waypointNeeds)
+        .about("A big explosion at your waypoint on the map"),
+    Toggle("Waypoint blasts", waypointBlasts).needs(waypointNeeds).about("Rockets keep exploding around your waypoint"),
+};
+
+constexpr Item zombieItems[] = {
     Toggle("Zombie mode", zombies::isOn).needs(needs<zombieNeeds>).about("Zombies come from all sides and attack you"),
-    Number("Zombies", zombies::most, zombies::mostRange).about("How many there can be at the same time"),
-    Choice("Spawn speed", zombies::spawnSpeed, zombies::spawnSpeedNames),
+    Number("Most zombies", zombies::most, zombies::mostRange)
+        .partOf(zombies::isOn)
+        .about("How many there can be at the same time"),
+    Choice("Speed of new zombies", zombies::spawnSpeed, zombies::spawnSpeedNames)
+        .partOf(zombies::isOn)
+        .about("How fast new ones come"),
     Choice("Difficulty", zombies::difficulty, zombies::difficultyNames)
+        .partOf(zombies::isOn)
         .about("Harder zombies have more health; Nightmare ones are also faster"),
 };
 
@@ -260,4 +277,7 @@ constexpr Item items[] = {
 
 const Feature chaosFeature = {.settings = settings, .frame = frame};
 
-const Page chaosPage = {.title = "Chaos & Zombies", .items = items};
+const Rows lightningRows = lightningItems;
+const Rows chaosRows = chaosItems;
+const Rows bigBangRows = bigBangItems;
+const Rows zombieRows = zombieItems;

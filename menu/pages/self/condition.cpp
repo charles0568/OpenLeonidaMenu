@@ -69,7 +69,7 @@ EntitySwitch fire(burning, burn);
 
 void explainGodMode() {
     if (burning && isPlayerProtected()) {
-        showHelp("You do not burn while god mode is on.");
+        showProblem("You do not burn while god mode is on.");
     }
 }
 
@@ -167,14 +167,11 @@ constexpr Item items[] = {
         .needs(needs<menu::natives::pedWet, menu::natives::pedWetHeight, menu::natives::pedDry>)
         .about("How far up your clothes stay wet; Off dries them"),
     Section("Wounds and dirt"),
-    Number("Kind (X puts it on)", mark, markRange)
+    Number("Wound or stain", mark, markRange)
         .onConfirm(putMark)
         .needs(markNeeds)
-        .about("Every number is another wound, bruise or stain"),
-    Action("Any kind", putAnyMark).needs(markNeeds).about("Puts on a random wound, bruise or stain"),
-    Action("Clean player", cleanPlayer)
-        .needs(needs<menu::natives::pedCleanBlood, menu::natives::pedCleanDirt>)
-        .about("Removes blood, dirt, marks and water from you"),
+        .about("Every number is another wound, bruise or stain; Cross puts it on"),
+    Action("Random wound or stain", putAnyMark).needs(markNeeds).about("Puts on any of them"),
 };
 
 } // namespace

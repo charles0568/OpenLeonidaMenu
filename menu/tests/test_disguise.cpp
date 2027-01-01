@@ -2,6 +2,7 @@
 #include "core/spawn_abi.hpp"
 #include "fake_entities.hpp"
 #include "recorded.hpp"
+#include "rows.hpp"
 #include "vehicle/control_abi.hpp"
 
 #include "ol/ol.hpp"
@@ -18,7 +19,7 @@ namespace {
 using ModelLoaded = test::Recorded<natives::modelLoaded>;
 using Visible = test::Recorded<natives::entityVisible>;
 using Attach = test::Recorded<menu::natives::entityAttach>;
-using Detach = test::Recorded<menu::natives::entityDetach>;
+using Detach = test::Recorded<natives::entityDetach>;
 using Things = test::FakeEntities<3>;
 
 constexpr int32_t car = 0;
@@ -119,8 +120,8 @@ void openVehicles() {
     objectsDeleted = 0;
     shown = 0;
     test::openMenu();
-    CHECK(test::choose("Vehicle Menu"));
-    CHECK(test::select("Disguise my vehicle"));
+    CHECK(rows::choose("Vehicles"));
+    CHECK(rows::select("Disguise my vehicle"));
 }
 
 void drive(const Handle &vehicle) {
@@ -146,7 +147,7 @@ bool lastVisible(int32_t slot, bool on) {
 }
 
 void endDisguise() {
-    CHECK(test::select("Disguise my vehicle"));
+    CHECK(rows::select("Disguise my vehicle"));
     test::press(buttons::padLeft);
     test::frames(1);
 }
@@ -200,7 +201,7 @@ TEST(movesTheDisguise) {
     openVehicles();
     test::press(buttons::padRight);
     drive(driven);
-    CHECK(test::select("Disguise height (cm)"));
+    CHECK(rows::select("Disguise height"));
     test::press(buttons::padRight);
     test::frames(1);
     CHECK_EQUAL(Detach::count, 1);

@@ -65,6 +65,17 @@ TEST(teleportsToTheGround) {
     CHECK(!Player::isTeleporting());
 }
 
+TEST(looksTheSameWayAfterATeleport) {
+    constexpr Vec3 east = {.x = 1.0F};
+    start();
+    std::memcpy(fake::playerObject + fake::forwardField, &east, sizeof east);
+    isWorldLoaded = true;
+    CHECK(Player::teleport(target));
+    test::frames(20);
+    CHECK_EQUAL(Place::args[4].f, headingOf(east.x, east.y));
+    CHECK(Place::args[4].f != 0.0F);
+}
+
 TEST(teleportsToAnExactPosition) {
     start();
     isWorldLoaded = true;
@@ -80,6 +91,39 @@ TEST(takesTheVehicleAlong) {
     CHECK(Player::teleport(target));
     test::frames(20);
     CHECK_EQUAL(Place::args[0].u, 0x101);
+}
+
+namespace {
+
+bool isTied;
+bool wasTiedWhenPlaced;
+
+void standOnACar() {
+    start();
+    isWorldLoaded = true;
+    isTied = true;
+    wasTiedWhenPlaced = false;
+    test::put(natives::entityDetach, +[](NativeContext *) { isTied = false; });
+    test::put(natives::entitySetPosition, +[](NativeContext *) { wasTiedWhenPlaced = isTied; });
+}
+
+} // namespace
+
+TEST(loosensThePlayerFromWhatTheyStandOn) {
+    standOnACar();
+    CHECK(Player::teleport(target));
+    test::frames(20);
+    CHECK(!isTied);
+    CHECK(!wasTiedWhenPlaced);
+}
+
+TEST(leavesTheVehicleTiedToWhatCarriesIt) {
+    standOnACar();
+    VehicleOf::result = 0x101;
+    CHECK(Player::teleport(target));
+    test::frames(20);
+    CHECK(isTied);
+    CHECK(wasTiedWhenPlaced);
 }
 
 /* A frozen player still falls on firmware 14.42. */
@@ -180,7 +224,7 @@ TEST(goesBackWhenThereIsNoFloor) {
     test::frames(310);
     CHECK_EQUAL(Place::count, 2);
     CHECK_EQUAL(placedAt().x, fake::playerPosition.x);
-    CHECK(test::game.help.find("nothing to stand on") != std::string::npos);
+    CHECK(test::game.message.find("nothing to stand on") != std::string::npos);
 
     ground = 59.0F;
     CHECK(Player::teleport(target, Arrival::OnFloor));

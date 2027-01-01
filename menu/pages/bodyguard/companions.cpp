@@ -1,5 +1,7 @@
 #include "bodyguard/bodyguard.hpp"
 
+#include "self/self.hpp"
+
 #include "bodyguard/lookalike.hpp"
 #include "common/fight.hpp"
 #include "common/people.hpp"
@@ -20,7 +22,7 @@ Lookalike lookalike;
 
 void cloneAppeared(const Person &clone) {
     if (!clone) {
-        showHelp("Your clone did not load. Try again.");
+        showProblem("Your clone did not load. Try again.");
         return;
     }
     clones.add(clone);
@@ -48,19 +50,20 @@ void makeClone() {
         .forward = forward * -1.0F,
     };
     if (!requestPerson(request, cloneAppeared)) {
-        showHelp("Wait for the last one to appear.");
+        showProblem("Wait for the last one to appear.");
     }
 }
 
 void deleteClones() {
-    if (!clones.removeAll()) {
-        showHelp("There are no clones.");
+    const bool wereOthers = deleteCloneOfMyself();
+    if (!clones.removeAll() && !wereOthers) {
+        showProblem("There are no clones.");
     }
 }
 
 /* --- Passengers ------------------------------------------------------------------------------ */
 
-constexpr const char *riderNames[] = {"Pedestrians", "Gang members", "Police", nullptr};
+constexpr const char *riderNames[] = {"Passers-by", "Gang members", "Police", nullptr};
 
 int32_t riderKind;
 bool alsoOutside; /* they hold on to the roof and the hood */
@@ -134,18 +137,18 @@ Passengers passengers;
 void Passengers::fillSeats() {
     const Vehicle vehicle = Player::current().vehicle();
     if (!vehicle) {
-        showHelp("Get in a vehicle first.");
+        showProblem("Get in a vehicle first.");
         return;
     }
     if (isLeaving_) {
-        showHelp("Wait until the last ones are out.");
+        showProblem("Wait until the last ones are out.");
         return;
     }
     vehicle_ = vehicle;
     firstSeat_ = seats::passenger;
     isFilling_ = freeSeat() != noSeat;
     if (!isFilling_) {
-        showHelp("There is no free seat.");
+        showProblem("There is no free seat.");
     }
 }
 
@@ -238,17 +241,24 @@ constexpr Setting settings[] = {
     {"passengers_outside", alsoOutside, false},
 };
 
-constexpr Item items[] = {
-    Section("Clone"),
+constexpr Item cloneOfMeItems[] = {
     Choice("Clone of me", role, roleNames)
         .onConfirm(makeClone)
         .needs(needs<personNeeds, fightNeeds, natives::pedAccuracy, Person::followNeeds, Lookalike::needs>)
-        .about("Cross puts somebody with your model and clothes in front of you"),
-    Action("Delete clones", deleteClones).needs(needs<Entity::removeNeeds>),
-    Section("Passengers"),
-    Choice("Who rides along", riderKind, riderNames),
+        .about("Cross puts somebody who looks just like you in front of you"),
+};
+
+constexpr Item deleteCloneItems[] = {
+    Action("Remove clones", deleteClones)
+        .foundBy("delete")
+        .needs(needs<Entity::removeNeeds>)
+        .about("Everybody made with Clone of me"),
+};
+
+constexpr Item passengerItems[] = {
+    Choice("Who rides along", riderKind, riderNames).about("Who takes the seats with the row below"),
     Toggle("Also on the roof and hood", alsoOutside).about("Some vehicles have places outside to hold on to"),
-    Action("Passengers in my car", [] { passengers.fillSeats(); })
+    Action("Fill my vehicle with passengers", [] { passengers.fillSeats(); })
         .needs(needs<personNeeds, fightNeeds, Person::enterNeeds, Vehicle::seatNeeds, natives::pedVehicle,
                      Entity::removeNeeds, Entity::moveNeeds, natives::pedStopTasks, menu::natives::pedSeat,
                      menu::natives::pedLeaveVehicle, menu::natives::pedWander>)
@@ -256,12 +266,13 @@ constexpr Item items[] = {
     Action("Let them out",
            [] {
                if (passengers.isEmpty()) {
-                   showHelp("You have no passengers.");
+                   showProblem("You have no passengers.");
                }
                passengers.letOut();
            })
         .needs(needs<Vehicle::seatNeeds, Entity::moveNeeds, natives::pedStopTasks, menu::natives::pedSeat,
-                     menu::natives::pedLeaveVehicle, menu::natives::pedWander>),
+                     menu::natives::pedLeaveVehicle, menu::natives::pedWander>)
+        .about("Your passengers get out and walk away"),
 };
 
 } // namespace
@@ -290,4 +301,6 @@ const Feature companionsFeature = {
         },
 };
 
-const Page companionsPage = {.title = "Companions", .items = items};
+const Rows cloneOfMeRows = cloneOfMeItems;
+const Rows deleteCloneRows = deleteCloneItems;
+const Rows passengerRows = passengerItems;

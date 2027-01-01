@@ -84,6 +84,7 @@ bool isOn;
 int32_t speed;
 int32_t mode;
 uint32_t paint;
+uint32_t lamp;
 uint32_t favourites[10];
 
 constexpr IntRange speedRange = {.min = 1, .max = 10, .step = 1, .initial = 3};
@@ -93,7 +94,8 @@ constexpr Setting settings[] = {
     {"example_on", isOn, false},
     {"example_speed", speed, speedRange},
     {"example_mode", mode, modeNames, 0}, /* starts with the first name */
-    {"example_paint", paint},             /* 0xRRGGBB, or noColor */
+    {"example_paint", paint},             /* 0xRRGGBB, or noColor as at first */
+    {"example_lamp", lamp, 0xFFD080},     /* always a color */
     {"example_favourites", favourites},   /* an array of ids */
 };
 ```

@@ -1,0 +1,46 @@
+# Flamingo: everything is round and pink.
+# What is not here is as in Dusk Compact, which shows everything that a theme can say.
+
+[colors]
+dark = "#1B1419"
+bar = "#33222B"
+bar_text = "#E6DADF"
+light = "#FFF4F6"
+soft = "#FFB3C4"
+icons = "#FFB3C4"
+headings = "#FFB3C4"
+heading_lines = "#8C4A60"
+accent = "#FF7F9D"
+accent_text = "#101010"
+quiet = "#AB9AA1"
+faint = "#71646A"
+track = "#43393F"
+
+highlight = "#FF9DB4"
+highlight_text = "#2A0D17"
+highlight_soft = "#7A1235"
+highlight_accent = "#A01D48"
+highlight_quiet = "#743F4D"
+highlight_faint = "#AB6476"
+highlight_track = "#D88297"
+
+[fonts]
+titles = "sans"
+texts = "sans"
+
+[menu]
+opacity = 93
+corner_radius = 22
+
+[header]
+height = 170
+align = "left"
+
+[row.selected]
+corner_radius = 40
+
+[message]
+background = "highlight"
+
+[color_picker]
+corner_radius = 14

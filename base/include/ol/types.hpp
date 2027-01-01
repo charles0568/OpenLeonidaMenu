@@ -85,7 +85,27 @@ constexpr uint32_t rgb(uint32_t red, uint32_t green, uint32_t blue) {
     return (red << 16U) | (green << 8U) | blue;
 }
 
-/* The same with parts from 0 to 1, as effects of the game have them. */
+/* Whether black is easier to read on it than white. */
+constexpr bool isBright(uint32_t color) {
+    constexpr uint32_t middle = 140;
+    const uint32_t red = (color >> 16U) & 0xFFU;
+    const uint32_t green = (color >> 8U) & 0xFFU;
+    const uint32_t blue = color & 0xFFU;
+    return ((red * 299) + (green * 587) + (blue * 114)) / 1000 > middle;
+}
+
+/* From one color (0) to another (1). */
+constexpr uint32_t mixColors(uint32_t from, uint32_t to, float amount) {
+    uint32_t mixed = 0;
+    for (uint32_t shift = 0; shift < 24; shift += 8) {
+        const auto a = static_cast<float>((from >> shift) & 0xFFU);
+        const auto b = static_cast<float>((to >> shift) & 0xFFU);
+        mixed |= static_cast<uint32_t>(a + ((b - a) * amount)) << shift;
+    }
+    return mixed;
+}
+
+/* The same as rgb with parts from 0 to 1, as effects of the game have them. */
 constexpr uint32_t rgbOf(float red, float green, float blue) {
     constexpr float most = 255.0F;
     return rgb(static_cast<uint32_t>(red * most), static_cast<uint32_t>(green * most),
@@ -129,6 +149,16 @@ class Names {
     constexpr Names() = default;
     explicit(false) constexpr Names(const char *const *first) : first_(first) {}
 
+    /* Names that are the same in every language: see Name in text.hpp. */
+    static constexpr Names asTheyAre(const char *const *first) {
+        Names names(first);
+        names.areTexts_ = false;
+        return names;
+    }
+
+    /* Whether they are texts of the menu. */
+    [[nodiscard]] constexpr bool areTexts() const { return areTexts_; }
+
     [[nodiscard]] constexpr int32_t size() const {
         int32_t size = 0;
         while (first_[size]) {
@@ -142,6 +172,7 @@ class Names {
 
   private:
     const char *const *first_ = nullptr;
+    bool areTexts_ = true;
 };
 
 template <typename T> constexpr T clamp(T value, T min, T max) {

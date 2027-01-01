@@ -2,12 +2,15 @@
 #include "fake_keyboard.hpp"
 #include "fake_natives.hpp"
 #include "recorded.hpp"
+#include "rows.hpp"
 
 #include "common/game_lists.hpp"
 #include "common/people.hpp"
 #include "core/search.hpp"
 #include "ol/ol.hpp"
 #include "teleport/locations.hpp"
+#include "tree/tree.hpp"
+#include "vehicle/vehicle.hpp"
 
 #include <algorithm>
 
@@ -53,12 +56,14 @@ TEST(findsPlacesFromTheFirstPage) {
     test::openMenu();
     test::press(buttons::r3);
     fake::Keyboard::confirm("delights cabaret");
-    CHECK(test::choose("Delights Cabaret"));
+    CHECK(rows::choose("Delights Cabaret"));
     test::frames(20);
     const CatalogEntry *cabaret = nullptr;
-    for (const CatalogGroup &group : placeGroups) {
-        for (const CatalogEntry &entry : group.entries) {
-            cabaret = std::string_view(entry.name) == "Delights Cabaret" ? &entry : cabaret;
+    for (const List<const CatalogGroup> &kind : placeGroups) {
+        for (const CatalogGroup &group : kind) {
+            for (const CatalogEntry &entry : group.entries) {
+                cabaret = std::string_view(entry.name) == "Delights Cabaret" ? &entry : cabaret;
+            }
         }
     }
     CHECK(cabaret);
@@ -68,12 +73,17 @@ TEST(findsPlacesFromTheFirstPage) {
 
 TEST(findsTheEntriesOfTheLongLists) {
     test::start();
-    checkGroups("Places", placeGroups);
-    checkGroups("Secrets", secretGroups);
-    checkGroups("Spawn Vehicle", vehicleGroups());
+    const int32_t first = locationsPage.items.size() - placeGroups.size(); /* below those used last */
+    for (int32_t i = 0; i < placeGroups.size(); i++) {
+        checkGroups(locationsPage.items[first + i].label(), placeGroups[i]);
+    }
+    checkGroups("Collectibles", cardGroups);
+    checkGroups("Collectibles", collectibleGroups);
+    checkGroups("Jumps & sights", sightGroups);
+    checkGroups("All vehicles", vehicleGroups());
     checkGroups("Engine sound", vehicleGroups());
-    checkGroups("Pick model", peopleGroups);
-    checkGroups("Peds & animals", peopleGroups);
+    checkGroups("Who they are", peopleGroups);
+    checkGroups("Choose who", peopleGroups);
 }
 
 /* Several lists have all vehicles. A make finds each vehicle once, among those to spawn and under its kind. */
@@ -87,7 +97,7 @@ TEST(findsVehiclesByTheirMake) {
                 wanted = vehicleOf(entry) == model ? &entry : wanted;
             }
         }
-        const std::string heading = std::string("Spawn Vehicle: ") + nameOf(infoOf(model)->kind);
+        const std::string heading = std::string("All vehicles: ") + nameOf(infoOf(model)->kind);
         bool isUnderHeading = false;
         int32_t times = 0;
         for (const Item &item : found.items) {
@@ -135,6 +145,43 @@ TEST(findsVehiclesByTheirMake) {
     CHECK(timesFound("emperor", VehicleModel::Emperor85) > 100); /* by its name, also in other lists */
     CHECK_EQUAL(timesFound("emperor", VehicleModel::Sultan), 1);
 
+    /* "Ready-made versions" has each vehicle too. A make finds them there when the search starts there or in one of its
+     * groups, and each of them once. */
+    const auto readyRows = [](const Page &from, const char *text, VehicleModel model) {
+        const Page &all = search(from, text);
+        const CatalogEntry *wanted = nullptr;
+        for (const CatalogGroup &group : vehicleGroups()) {
+            for (const CatalogEntry &entry : group.entries) {
+                wanted = vehicleOf(entry) == model ? &entry : wanted;
+            }
+        }
+        int32_t rows = 0;
+        for (const Item &item : all.items) {
+            rows += item.kind() == ItemKind::Submenu && &item.context<CatalogEntry>() == wanted ? 1 : 0;
+        }
+        return rows;
+    };
+    looksPage.opened(looksPage); /* the player is on it */
+    CHECK_EQUAL(readyRows(looksPage, "karin", VehicleModel::Futo85), 1);
+    CHECK_EQUAL(readyRows(looksPage, "futo karin", VehicleModel::Futo85), 1);
+    CHECK_EQUAL(readyRows(looksPage, "karin", VehicleModel::Sultan), 0);
+    CHECK_EQUAL(readyRows(looksPage, "futo", VehicleModel::Futo85), 1); /* by its name too */
+    CHECK_EQUAL(readyRows(menuDefinition.firstPage, "futo", VehicleModel::Futo85), 0);
+    CHECK_EQUAL(readyRows(menuDefinition.firstPage, "karin", VehicleModel::Futo85), 0);
+    CHECK_EQUAL(readyRows(vehiclesTree, "karin", VehicleModel::Futo85), 0);
+    const Page *futoGroup = nullptr;
+    for (const Item &group : looksPage.items) {
+        if (std::string_view(group.label()) == nameOf(infoOf(VehicleModel::Futo85)->kind)) {
+            futoGroup = &group.page();
+        }
+    }
+    CHECK(futoGroup != nullptr);
+    if (futoGroup) {
+        futoGroup->opened(*futoGroup); /* the player is on it */
+        CHECK_EQUAL(readyRows(*futoGroup, "karin", VehicleModel::Futo85), 1);
+        CHECK_EQUAL(readyRows(*futoGroup, "pegassi", VehicleModel::Futo85), 0);
+    }
+
     /* The biggest make fits. */
     const Page &found = search(menuDefinition.firstPage, "vapid");
     CHECK(std::string(found.items[found.items.size() - 1].label()) != "There is more: add a word");
@@ -146,9 +193,30 @@ TEST(findsVehiclesByTheirMake) {
 }
 
 /* They only look up their values when they are opened. */
+TEST(findsRowsByWordsThatOthersUseForThem) {
+    test::start();
+    constexpr const char *wanted[][2] = {
+        {"noclip", "No clip"},
+        {"qte", "Help with button prompts"},
+        {"ragdoll", "Never fall over"},
+        {"psychokinesis", "Vehicles float around me"},
+        {"http", "Allow external apps"},
+        {"spawn car", "Get a vehicle"},
+        {"delete all", "Remove all bodyguards"},
+    };
+    for (const auto &[words, label] : wanted) {
+        const Page &found = search(menuDefinition.firstPage, words);
+        const bool isFound = std::ranges::any_of(
+            found.items, [&](const Item &item) { return std::string(item.label()) == std::string(label); });
+        if (!isFound) {
+            check::fail(__FILE__, __LINE__, std::string(words) + " does not find " + label);
+        }
+    }
+}
+
 TEST(findsRowsOfPagesThatShowTheGame) {
     test::start();
-    for (const char *label : {"Launch vehicle up", "Rainbow paint", "Clean player"}) {
+    for (const char *label : {"Launch my vehicle into the sky", "Rainbow paint", "Clean me"}) {
         const Page &found = search(menuDefinition.firstPage, label);
         CHECK(found.items.size() >= 2);
         CHECK_EQUAL(std::string(found.items[1].label()), label);

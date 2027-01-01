@@ -2,6 +2,7 @@
 #include "fake_car.hpp"
 #include "fake_missions.hpp"
 #include "recorded.hpp"
+#include "rows.hpp"
 
 #include "common/map_mark.hpp"
 #include "ol/ol.hpp"
@@ -28,9 +29,9 @@ void start() {
 
 void openGroup(const char *name) {
     test::openMenu();
-    CHECK(test::choose("Misc Menu"));
-    CHECK(test::choose("Missions"));
-    CHECK(test::choose(name));
+    CHECK(rows::choose("Screen & sound"));
+    CHECK(rows::choose("Missions"));
+    CHECK(rows::choose(name));
 }
 
 } // namespace
@@ -57,7 +58,7 @@ TEST(listsTheStoryByWhatTheGameSays) {
     CHECK(!test::shows("Running (1)"));
     CHECK_EQUAL(missions.locks(), 0);
 
-    CHECK(test::choose("Fourth"));
+    CHECK(rows::choose("Fourth"));
     CHECK(test::shows("Locked"));
     CHECK(test::shows("4"));
 }
@@ -70,7 +71,7 @@ TEST(showsAMissionThatStartsWhileItsPageIsOpen) {
     missions.setState(mission, 0);
     missions.addToStory(1, mission, 1001);
     openGroup("Story");
-    CHECK(test::choose("First"));
+    CHECK(rows::choose("First"));
     CHECK(test::shows("Available"));
     missions.setState(mission, 1);
     test::frames(2);
@@ -90,8 +91,8 @@ TEST(partsOfAMissionAreOneRow) {
     openGroup("Story");
     CHECK(test::shows("Done (1)"));
     CHECK(test::shows("Locked (1)"));
-    CHECK(test::choose("Heist"));
-    CHECK(test::choose("Go to its start"));
+    CHECK(rows::choose("Heist"));
+    CHECK(rows::choose("Go to its start"));
     test::frames(teleportFrames);
     CHECK_EQUAL(Place::argument<Vec3>(2).x, somewhere.x);
 }
@@ -111,7 +112,7 @@ TEST(contactsAreWhatTheStoryDoesNotHave) {
     CHECK(!test::shows("Prologue"));
     CHECK(!test::shows("Sprint"));
     test::press(buttons::circle);
-    CHECK(test::choose("Races & challenges"));
+    CHECK(rows::choose("Races & challenges"));
     CHECK(test::shows("Sprint"));
 }
 
@@ -121,14 +122,14 @@ TEST(marksTheStartOfAMission) {
     missions.add("Stranger", FakeMissions::story, 0, somewhere);
     missions.add("Nowhere", FakeMissions::story, 0, {});
     openGroup("Contacts & strangers");
-    CHECK(test::choose("Stranger"));
-    CHECK(test::choose("Mark its start on the map"));
+    CHECK(rows::choose("Stranger"));
+    CHECK(rows::choose("Mark its start on the map"));
     CHECK_EQUAL(AddMark::argument<Vec3>(1).y, somewhere.y);
-    CHECK(test::choose("Remove the mark"));
+    CHECK(rows::choose("Remove the mark"));
     test::press(buttons::circle);
-    CHECK(test::choose("Nowhere"));
-    CHECK(test::choose("Go to its start"));
-    CHECK(test::game.help.find("no place") != std::string::npos);
+    CHECK(rows::choose("Nowhere"));
+    CHECK(rows::choose("Go to its start"));
+    CHECK(test::game.message.find("no place") != std::string::npos);
     test::frames(teleportFrames);
     CHECK_EQUAL(Place::count, 0);
 }
@@ -139,8 +140,8 @@ TEST(goesToTheStartWithoutTheCar) {
     FakeMissions missions;
     missions.add("Stranger", FakeMissions::story, 0, somewhere);
     openGroup("Contacts & strangers");
-    CHECK(test::choose("Stranger"));
-    CHECK(test::choose("Go to its start"));
+    CHECK(rows::choose("Stranger"));
+    CHECK(rows::choose("Go to its start"));
     CHECK_EQUAL(LeaveVehicle::count, 1);
     test::frames(5);
     CHECK_EQUAL(Place::count, 0);
@@ -160,9 +161,23 @@ namespace {
 
 FakeMissions *fake; /* that the natives below work on */
 
+struct Character {
+    uint32_t unknown;
+    uint32_t name;
+};
+
+Character character;
+TimeOfDay now;
+
 /* The game's part in it. */
 void useReplayNatives(FakeMissions &missions) {
     fake = &missions;
+    character.name = textKeyOf("jason");
+    now = {.hour = 12};
+    test::put(menu::addresses::characterOf, +[](uintptr_t) { return &character; });
+    test::put(addresses::clock, &now);
+    test::put(natives::timeSet, +[](NativeContext *context) { now.hour = context->args[0].i; });
+    test::putRest(needs<World::timeNeeds>);
     test::put(
         menu::natives::missionScriptSwitch, +[](NativeContext *context) {
             CHECK_EQUAL(context->args[1].u, 7U);
@@ -180,7 +195,7 @@ void useReplayNatives(FakeMissions &missions) {
 
 void openMission(const char *title) {
     openGroup("Contacts & strangers");
-    CHECK(test::choose(title));
+    CHECK(rows::choose(title));
 }
 
 void backToMissions() {
@@ -189,7 +204,7 @@ void backToMissions() {
 }
 
 bool helpHas(const char *text) {
-    return test::game.help.find(text) != std::string::npos;
+    return test::game.message.find(text) != std::string::npos;
 }
 
 constexpr uint32_t doneFlags = FakeMissions::open | FakeMissions::done;
@@ -202,17 +217,18 @@ TEST(offersADoneMissionAgainAndPutsItBack) {
     useReplayNatives(missions);
     const uint32_t mission = missions.add("Stranger", FakeMissions::story, doneFlags);
     openMission("Stranger");
-    CHECK(test::choose("Offer it again"));
-    CHECK(helpHas("press again"));
+    CHECK(rows::choose("Offer it again"));
+    CHECK(test::shows(">Replay this mission?<"));
     CHECK(!missions.isOffered(mission));
-    CHECK(test::choose("Offer it again"));
+    CHECK(test::choose("Yes"));
     CHECK(missions.isOffered(mission));
     CHECK_EQUAL(missions.flags(mission), FakeMissions::open);
 
     test::frames(60);
     backToMissions();
-    CHECK(test::choose("Put it back as it was"));
-    test::press(buttons::cross);
+    CHECK(rows::choose("Put it back as it was"));
+    CHECK(test::shows(">Mark the mission as done?<"));
+    CHECK(test::choose("Yes"));
     CHECK(!missions.isOffered(mission));
     CHECK_EQUAL(missions.flags(mission), doneFlags);
     CHECK(test::shows("none"));
@@ -224,8 +240,8 @@ TEST(replayIsOverWhenTheMissionIsDoneAgain) {
     useReplayNatives(missions);
     const uint32_t mission = missions.add("Stranger", FakeMissions::story, doneFlags);
     openMission("Stranger");
-    CHECK(test::choose("Offer it again"));
-    test::press(buttons::cross);
+    CHECK(rows::choose("Offer it again"));
+    CHECK(test::choose("Yes"));
     CHECK_EQUAL(missions.flags(mission), FakeMissions::open);
     test::frames(60);
 
@@ -234,8 +250,7 @@ TEST(replayIsOverWhenTheMissionIsDoneAgain) {
     test::frames(60);
     backToMissions();
     CHECK(test::shows("running"));
-    CHECK(test::choose("Put it back as it was"));
-    test::press(buttons::cross);
+    CHECK(rows::choose("Put it back as it was")); /* it would only be refused, so there is no question */
     CHECK(helpHas("Leave the mission first"));
     missions.flags(mission) = doneFlags;
     missions.offer(mission, false);
@@ -245,14 +260,53 @@ TEST(replayIsOverWhenTheMissionIsDoneAgain) {
     CHECK(test::shows("none"));
 }
 
+TEST(saysWhoAndWhenAMissionNeeds) {
+    start();
+    FakeMissions missions;
+    useReplayNatives(missions);
+    const uint32_t mission = missions.add("Stranger", FakeMissions::story, doneFlags);
+    missions.need(mission, textKeyOf("lucia"), 17, 10); /* at night */
+    openMission("Stranger");
+    CHECK(test::shows("Lucia, 17:00 to 10:00"));
+    CHECK(rows::choose("Offer it again"));
+    CHECK(test::choose("Yes"));
+    CHECK(helpHas("needs Lucia, opens at 17:00"));
+    CHECK(rows::choose("Set the clock for it"));
+    CHECK_EQUAL(now.hour, 17);
+    test::frames(2);
+    CHECK(rows::choose("Set the clock for it"));
+    CHECK(test::shows("The time is right already"));
+    backToMissions();
+    CHECK(test::shows("needs Lucia"));
+    CHECK(!test::shows("opens at"));
+    character.name = textKeyOf("lucia");
+    now.hour = 3;
+    missions.setState(mission, 0);
+    test::frames(2);
+    CHECK(test::shows("waits at its start"));
+    now.hour = 10;
+    test::frames(2);
+    CHECK(test::shows("opens at 17:00"));
+}
+
+TEST(aMissionForEveryoneNeedsNothing) {
+    start();
+    FakeMissions missions;
+    useReplayNatives(missions);
+    missions.add("Stranger", FakeMissions::story, doneFlags);
+    openMission("Stranger");
+    CHECK(!test::shows(">Needs<"));
+    CHECK(!test::shows("Set the clock for it"));
+}
+
 TEST(gameStopsOfferingAReplayThatIsOver) {
     start();
     FakeMissions missions;
     useReplayNatives(missions);
     const uint32_t mission = missions.add("Stranger", FakeMissions::story, doneFlags);
     openMission("Stranger");
-    CHECK(test::choose("Offer it again"));
-    test::press(buttons::cross);
+    CHECK(rows::choose("Offer it again"));
+    CHECK(test::choose("Yes"));
     missions.setState(mission, 1);
     test::frames(60);
     missions.flags(mission) = doneFlags;
@@ -274,11 +328,11 @@ TEST(undoneMissionCanBePutBackAfterARestart) {
     test::putRest(needs<Player::teleportNeeds>);
     useReplayNatives(missions);
     test::openMenu();
-    CHECK(test::choose("Misc Menu"));
-    CHECK(test::choose("Missions"));
-    CHECK(test::choose("Put it back as it was"));
+    CHECK(rows::choose("Screen & sound"));
+    CHECK(rows::choose("Missions"));
+    CHECK(rows::choose("Put it back as it was"));
     CHECK_EQUAL(missions.flags(mission), FakeMissions::open);
-    test::press(buttons::cross);
+    CHECK(test::choose("Yes"));
     CHECK_EQUAL(missions.flags(mission), doneFlags);
     CHECK(!missions.isOffered(mission));
 }
@@ -294,16 +348,16 @@ TEST(doesNotReplayWhatIsNotReady) {
     missions.setState(running, 1);
     openMission("Open");
     const auto tryIt = [] {
-        CHECK(test::choose("Offer it again"));
+        CHECK(rows::choose("Offer it again"));
         test::press(buttons::cross);
         test::press(buttons::circle);
     };
     tryIt();
     CHECK(helpHas("Only a mission that is done"));
-    CHECK(test::choose("Held"));
+    CHECK(rows::choose("Held"));
     tryIt();
     CHECK(helpHas("holds this mission back"));
-    CHECK(test::choose("Finished"));
+    CHECK(rows::choose("Finished"));
     tryIt();
     CHECK(helpHas("Finish the current mission"));
     CHECK(!missions.isOffered(open) && !missions.isOffered(held) && !missions.isOffered(done));

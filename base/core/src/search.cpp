@@ -2,9 +2,9 @@
 
 #include "core/keyboard.hpp"
 #include "core/row_id.hpp"
+#include "core/translation.hpp"
 #include "ol/feature.hpp"
 #include "ol/text.hpp"
-#include "ol/translation.hpp"
 
 namespace ol {
 
@@ -26,6 +26,16 @@ struct OpenedPages {
     const Page *pages[most] = {};
 
     [[nodiscard]] bool isEmpty() const { return !pages[0]; }
+
+    [[nodiscard]] bool hasList() const {
+        // NOLINTNEXTLINE(readability-use-anyofallof): there is no standard library here
+        for (const Page *page : pages) {
+            if (page && page->keepsRows) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /* Returns false when there is no room for one more. */
     bool add(const Page &page) {
@@ -55,14 +65,23 @@ struct Origin {
 
 Item found[mostRowsFound];
 Origin origins[mostRowsFound]; /* of each row. A heading has no page */
-char labels[mostRowsFound][64];
+LabelRoom<96> labels[mostRowsFound];
 
 Texture pictureOf(const Item &item) {
     const Page *const page = origins[&item - found].page;
     return page && page->picture ? page->picture(item) : Texture{};
 }
 
-Page results = {.title = title, .picture = pictureOf};
+const char *homeOf(const Item &item) {
+    const Page *const page = origins[&item - found].page;
+    return page ? page->title.text() : "";
+}
+
+void writeTitle(TextWriter &out) {
+    out.write("Search: {1}", searched);
+}
+
+Page results = {.title = title, .picture = pictureOf, .writeTitle = writeTitle, .home = homeOf};
 
 /* Whether a text starts with a word, which ends at a space. */
 bool startsWithWord(const char *text, const char *word) {
@@ -83,12 +102,15 @@ bool hasWord(const char *text, const char *word) {
     return false;
 }
 
-/* Each word is in the label, or in the words that the item is also found by. */
+/* Each word is in the label, also in the language of the player, or in the words that the item is also found by. */
 bool hasAllWords(const Item &item, const char *words) {
+    char shown[96] = "";
+    if (currentTranslation()) {
+        ShownWriter(shown).append(item.labelText());
+    }
     const char *const more = item.searchWords() ? item.searchWords() : "";
-    const Translated shown(item.label());
     while (*words != '\0') {
-        if (*words != ' ' && !hasWord(item.label(), words) && !hasWord(shown.text(), words) && !hasWord(more, words)) {
+        if (*words != ' ' && !hasWord(item.label(), words) && !hasWord(shown, words) && !hasWord(more, words)) {
             return false;
         }
         while (*words != '\0' && *words != ' ') {
@@ -140,65 +162,6 @@ bool isNamedBy(const Item &item, const char *words) {
     }
     return false;
 }
-
-/* Finds the rows that lead from one page to another. It does not open any page on the way. */
-class WayFinder {
-  public:
-    explicit WayFinder(const Page &wanted) : wanted_(wanted) {}
-
-    /* Adds their names to the path. Returns false when there is no way. */
-    bool follow(const Page &from, RowPath &path) {
-        if (!visit(from, 0)) {
-            return false;
-        }
-        for (int32_t i = 0; i < depth_; i++) {
-            char id[rowIdCapacity];
-            TextWriter out(id);
-            writeRowId(out, *pages_[i], *rows_[i]);
-            path = path.with(id);
-        }
-        return depth_ == 0 || path;
-    }
-
-  private:
-    // NOLINTNEXTLINE(misc-no-recursion): never deeper than mostSteps
-    bool visit(const Page &page, int32_t depth) {
-        if (&page == &wanted_) {
-            depth_ = depth;
-            return true;
-        }
-        if (depth == FoundPage::mostSteps || isOnWay(page, depth)) {
-            return false;
-        }
-        pages_[depth] = &page;
-        for (const Item &item : page.items) {
-            const bool leadsOn = item.kind() == ItemKind::Submenu && item.isAvailable() &&
-                                 (&item.page() == &wanted_ || !item.page().opened || item.page().hasFixedRows);
-            if (leadsOn) {
-                rows_[depth] = &item;
-                if (visit(item.page(), depth + 1)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /* Some pages lead back to others. */
-    [[nodiscard]] bool isOnWay(const Page &page, int32_t depth) const {
-        for (int32_t i = 0; i < depth; i++) {
-            if (pages_[i] == &page) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    const Page &wanted_;
-    const Page *pages_[FoundPage::mostSteps] = {};
-    const Item *rows_[FoundPage::mostSteps] = {};
-    int32_t depth_ = 0;
-};
 
 /* Goes through a page and the ones below it. Long lists come last, so that they leave room for the other rows. */
 class Finder {
@@ -252,9 +215,16 @@ class Finder {
             return;
         }
         addRowsOf(page, opened);
-        for (const Item &item : page.items) {
-            if (item.kind() == ItemKind::Submenu && item.isAvailable()) {
-                visitBelow(item.page(), opened);
+        for (int32_t row = 0; row < page.items.size(); row++) {
+            const Item &item = page.items[row];
+            if (item.kind() != ItemKind::Submenu || !item.isAvailable()) {
+                continue;
+            }
+            const bool isList = item.page().keepsRows;
+            visitBelow(item.page(), opened);
+            if (isList && page.keepsRows && page.opened) {
+                page.opened(page); /* a list below another one takes its place, also that of its pages */
+                forgetOpened();
             }
         }
     }
@@ -265,7 +235,7 @@ class Finder {
             visit(page, opened);
         } else if (!isSteady(page)) {
             return;
-        } else if (page.keepsRows && opened.isEmpty()) {
+        } else if (page.keepsRows && !opened.hasList()) {
             if (listCount_ < mostLists) {
                 lists_[listCount_++] = &page;
             }
@@ -279,7 +249,8 @@ class Finder {
         bool hasHeading = &page == start && rows_ == 0;
         for (int32_t row = 0; row < page.items.size(); row++) {
             const Item &item = page.items[row];
-            if (item.kind() == ItemKind::Section || !isWanted(item) || !hasAllWords(item, searched)) {
+            if (item.kind() == ItemKind::Section || !item.isThere() || item.isCopy() || !isWanted(item) ||
+                !hasAllWords(item, searched)) {
                 continue;
             }
             hasNamedRow_ = hasNamedRow_ || isNamedBy(item, searched);
@@ -301,17 +272,19 @@ class Finder {
 
     /* Several lists have groups with the same names. */
     void addHeading(const Page &page, const OpenedPages &opened) {
-        TextWriter heading(labels[rows_]);
-        if (const Page *const list = opened.pages[0]; list && list != &page && list != start) {
-            heading.append(list->title, ": ");
-        }
-        heading.append(page.title);
-        add(Section(heading.text()), {});
+        const Page *const list = opened.pages[0];
+        const RowText heading = labels[rows_].write([&](TextWriter &out) {
+            if (list && list != &page && list != start) {
+                out.append(list->title, ": ");
+            }
+            out.append(page.title);
+        });
+        add(Section(heading), {});
     }
 
     void add(const Item &item, const Origin &origin) {
         const bool isShared = !origin.opened.isEmpty();
-        found[rows_] = isShared ? item.named(TextWriter(labels[rows_]).append(item.label()).text()) : item;
+        found[rows_] = isShared ? item.named(labels[rows_].copy(item.labelText())) : item;
         origins[rows_++] = origin;
     }
 
@@ -356,24 +329,29 @@ PageRow openFound(const Item &item) {
 /* From one opened page to the next, and then to the row. */
 RowPath pathOfFound(const Item &item) {
     const PageRow row = openFound(item);
-    if (row.page == &results) {
+    if (row.page == &results || !isSteady(*row.page)) {
         return {};
     }
     const Page *from = &menuDefinition.firstPage;
     RowPath path;
     for (const Page *const page : origins[&item - found].opened.pages) {
-        if (page && !WayFinder(*page).follow(*from, path)) {
+        if (page && !appendWay(*from, *page, path)) {
             return {};
         }
         from = page ? page : from;
     }
-    if (!WayFinder(*row.page).follow(*from, path)) {
+    if (!appendWay(*from, *row.page, path)) {
         return {};
     }
     char id[rowIdCapacity];
     TextWriter out(id);
     writeRowId(out, *row.page, *row.item);
     return path.with(id);
+}
+
+bool canBeLocated(const Item &item) {
+    const Page *const page = origins[&item - found].page;
+    return page && isSteady(*page);
 }
 
 const char *lastSearch() {
@@ -387,7 +365,8 @@ const Page &search(const Page &page, const char *text) {
         start->opened(*start); /* its rows may have changed since */
     }
     TextWriter(searched).append(text);
-    TextWriter(title).append("Search: ", searched);
+    TextWriter english(title);
+    writeTitle(english);
     Finder finder;
     finder.visitAll(*start, Finder::Rows::All);
     if (finder.hasNamedRow()) {

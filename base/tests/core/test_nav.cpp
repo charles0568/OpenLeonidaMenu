@@ -4,6 +4,8 @@
 
 #include "core/nav.hpp"
 
+#include <cmath>
+
 using namespace ol;
 
 namespace {
@@ -80,6 +82,13 @@ class Menu {
         return navigation.update(input_);
     }
 
+    void hold(uint32_t button, int32_t frames, float seconds = Navigation::usualFrame) {
+        for (int32_t i = 0; i < frames; i++) {
+            input_ = nextInput(input_, button, 0, {}, {});
+            navigation.update(input_, seconds);
+        }
+    }
+
     NavigationEvents tap(uint32_t button, int32_t times = 1) {
         NavigationEvents events;
         for (int32_t i = 0; i < times; i++) {
@@ -98,6 +107,10 @@ class Menu {
     Input input_;
 };
 
+bool isNear(float value, float expected, float room) {
+    return std::abs(value - expected) <= room;
+}
+
 std::string valueOf(const Item &item) {
     char text[32];
     TextWriter out(text);
@@ -106,6 +119,20 @@ std::string valueOf(const Item &item) {
 }
 
 } // namespace
+
+TEST(aNumberCanShowAWordInstead) {
+    static constexpr Item item = Number("Limit", number, range, " km/h").shows([](TextWriter &out, const Item &shown) {
+        if (*shown.number().value == 0) {
+            out.append("Off");
+        } else {
+            out.append(*shown.number().value, shown.number().unit);
+        }
+    });
+    number = 0;
+    CHECK_EQUAL(valueOf(item), "Off");
+    number = 2;
+    CHECK_EQUAL(valueOf(item), "2 km/h");
+}
 
 TEST(aClosedMenuDoesNotMove) {
     Menu menu(rootPage);
@@ -135,6 +162,46 @@ TEST(changesValues) {
     CHECK_EQUAL(choice, 2);
     menu.tap(buttons::cross);
     CHECK_EQUAL(choice, 0);
+}
+
+TEST(aGroupTurnsItsSwitchesOnAndOffTogether) {
+    static bool first;
+    static bool second;
+    static constexpr bool *const both[] = {&first, &second};
+    static constexpr Item items[] = {ToggleGroup("Both", both).onChange(change)};
+    static constexpr Page page = {.title = "Group", .items = items};
+    const Item &group = items[0];
+    for (const uint32_t button : {buttons::cross, buttons::padRight, buttons::padLeft}) {
+        first = false;
+        second = false;
+        Menu menu(page);
+        CHECK_EQUAL(group.switchState(), SwitchState::Off);
+        CHECK(menu.tap(button).isSwitch);
+        CHECK(first && second);
+        CHECK_EQUAL(group.switchState(), SwitchState::On);
+        menu.tap(button);
+        CHECK(!first && !second);
+
+        second = true;
+        CHECK_EQUAL(group.switchState(), SwitchState::Partial);
+        menu.tap(button);
+        CHECK(first && second);
+        CHECK_EQUAL(changes, 3);
+    }
+}
+
+TEST(squareGivesEachSwitchOfAGroupItsNormalValue) {
+    static constexpr bool *const both[] = {&test::flag, &toggle};
+    static constexpr Item items[] = {ToggleGroup("Both", both), ToggleGroup("Not saved", {&both[1], 1})};
+    static constexpr Page page = {.title = "Group", .items = items};
+    Menu menu(page);
+    test::flag = false;
+    toggle = true;
+    CHECK(menu.tap(buttons::square).changed);
+    CHECK(test::flag);
+    CHECK(toggle); /* it is in no settings */
+    menu.tap(buttons::padDown);
+    CHECK(!menu.navigation.canReset());
 }
 
 TEST(squareGivesASettingItsNormalValue) {
@@ -252,11 +319,10 @@ TEST(aHeldDirectionRepeats) {
     Menu menu(longPage);
     menu.step(buttons::padDown, buttons::padDown);
     CHECK_EQUAL(menu.cursor(), 1);
-    for (int32_t i = 0; i < 20; i++) {
-        menu.step(buttons::padDown);
-    }
-    /* After 12, 15 and 18 frames. */
-    CHECK_EQUAL(menu.cursor(), 4);
+    menu.hold(buttons::padDown, 5); /* no longer than somebody presses it */
+    CHECK_EQUAL(menu.cursor(), 1);
+    menu.hold(buttons::padDown, 6);
+    CHECK_EQUAL(menu.cursor(), 5);
 }
 
 TEST(aDirectionThatIsHeldLongerGoesFaster) {
@@ -268,50 +334,85 @@ TEST(aDirectionThatIsHeldLongerGoesFaster) {
     }
     page.items = items;
     Menu menu(page);
-    const auto hold = [&menu](uint32_t button, int32_t frames) {
-        for (int32_t i = 0; i < frames; i++) {
-            menu.step(button);
-        }
+    const auto rowsInASecond = [&menu](int32_t frames) {
+        const int32_t before = menu.cursor();
+        menu.hold(buttons::padDown, frames);
+        return static_cast<float>(menu.cursor() - before) * 30.0F / static_cast<float>(frames);
     };
     menu.step(buttons::padDown, buttons::padDown);
-    hold(buttons::padDown, 59);
-    CHECK_EQUAL(menu.cursor(), 18); /* 16 repeats */
-    hold(buttons::padDown, 60);
-    CHECK_EQUAL(menu.cursor(), 78);
-    hold(buttons::padDown, 10);
-    CHECK_EQUAL(menu.cursor(), 108);
+    menu.hold(buttons::padDown, 16);
+    CHECK(isNear(rowsInASecond(30), 45.0F, 1.0F));
+    menu.hold(buttons::padDown, 15);
+    CHECK(isNear(rowsInASecond(30), 90.0F, 1.0F));
 
     /* It stops at both ends, and the next press goes on at the other one. */
-    hold(buttons::padDown, 100);
+    menu.hold(buttons::padDown, 100);
     CHECK_EQUAL(menu.cursor(), 299);
     menu.step(0);
     menu.tap(buttons::padDown);
     CHECK_EQUAL(menu.cursor(), 1);
-    menu.tap(buttons::padDown);
-    menu.step(buttons::padUp, buttons::padUp);
-    CHECK_EQUAL(menu.cursor(), 1);
-    menu.step(buttons::padUp);
-    menu.step(0);
     menu.tap(buttons::padDown, 40);
     menu.step(buttons::padUp, buttons::padUp);
-    hold(buttons::padUp, 200);
+    menu.hold(buttons::padUp, 200);
     CHECK_EQUAL(menu.cursor(), 1);
 }
 
-TEST(aValueChangesByOneStepAtATime) {
+TEST(aHeldDirectionIsAsFastAtAnyFrameRate) {
+    static Item items[300];
+    static Page page = {.title = "Hundreds"};
+    for (Item &item : items) {
+        item = Info("Row", nullptr);
+    }
+    page.items = items;
+    const auto rowsAfterASecond = [](int32_t rate) {
+        Menu menu(page);
+        menu.step(buttons::padDown, buttons::padDown);
+        menu.hold(buttons::padDown, rate, 1.0F / static_cast<float>(rate));
+        return static_cast<float>(menu.cursor());
+    };
+    CHECK(isNear(rowsAfterASecond(30), rowsAfterASecond(60), 2.0F));
+    CHECK(isNear(rowsAfterASecond(60), rowsAfterASecond(120), 2.0F));
+}
+
+TEST(aLongRangeGoesFasterThanAShortOne) {
     static constexpr IntRange wide = {.min = 0, .max = 1000, .step = 1, .initial = 0};
-    static constexpr Item items[] = {Number("Number", number, wide)};
-    static constexpr Page page = {.title = "Wide", .items = items};
+    static constexpr IntRange narrow = {.min = 0, .max = 20, .step = 1, .initial = 0};
+    static constexpr Item items[] = {Number("Wide", number, wide), Number("Narrow", number, narrow)};
+    static constexpr Page page = {.title = "Numbers", .items = items};
     Menu menu(page);
     menu.step(buttons::padRight, buttons::padRight);
-    for (int32_t i = 0; i < 119; i++) {
-        menu.step(buttons::padRight);
+    menu.hold(buttons::padRight, 30);
+    const int32_t far = number;
+    number = 0;
+    menu.step(0);
+    menu.tap(buttons::padDown);
+    menu.step(buttons::padRight, buttons::padRight);
+    menu.hold(buttons::padRight, 30);
+    CHECK(far > 25);
+    CHECK(number > 5 && number < 10);
+}
+
+TEST(aHeldSwitchChangesOnce) {
+    Menu menu(rootPage);
+    menu.step(buttons::padRight, buttons::padRight);
+    menu.hold(buttons::padRight, 100);
+    CHECK(toggle);
+    CHECK_EQUAL(changes, 1);
+}
+
+TEST(aValueSaysOnceThatItIsAtItsEnd) {
+    Menu menu(rootPage);
+    menu.tap(buttons::padDown);
+    CHECK_EQUAL(menu.tap(buttons::padLeft).stoppedAt, -1);
+    CHECK_EQUAL(menu.tap(buttons::padLeft).stoppedAt, -1);
+    CHECK_EQUAL(menu.tap(buttons::padRight).stoppedAt, 0);
+    int32_t stops = 0;
+    menu.step(buttons::padRight, buttons::padRight);
+    for (int32_t i = 0; i < 100; i++) {
+        stops += menu.step(buttons::padRight).stoppedAt;
     }
-    const int32_t before = number;
-    for (int32_t i = 0; i < 50; i++) {
-        menu.step(buttons::padRight);
-    }
-    CHECK_EQUAL(number, before + 50);
+    CHECK_EQUAL(number, 3);
+    CHECK_EQUAL(stops, 1);
 }
 
 TEST(theViewFollowsTheCursor) {
@@ -325,7 +426,7 @@ TEST(theViewFollowsTheCursor) {
     CHECK_EQUAL(menu.cursor(), 9);
     CHECK_EQUAL(menu.scroll(), 6);
 
-    menu.navigation.setVisibleRows(20, 20);
+    menu.navigation.setVisibleRows({.usual = 20, .besideCategories = 20, .inWindow = 20});
     menu.tap(buttons::padUp);
     CHECK_EQUAL(menu.scroll(), 0);
 }
@@ -342,6 +443,101 @@ TEST(theCursorSkipsHeadings) {
     CHECK_EQUAL(menu.scroll(), 0); /* its heading is in view again */
     menu.tap(buttons::padUp);
     CHECK_EQUAL(menu.cursor(), 5);
+}
+
+TEST(aRowOfItsOwnCanBeHiddenToo) {
+    static constexpr Item items[] = {
+        Action("Run", act),
+        Action("Last", act).shownWhile([] { return number == 3; }),
+    };
+    static constexpr Page page = {.title = "Ways", .items = items};
+    const PinnedRows none;
+    number = 0;
+    CHECK_EQUAL(RowOrder(page, none).size(), 1);
+    number = 3;
+    CHECK_EQUAL(RowOrder(page, none).size(), 2);
+    CHECK(!items[1].isPart());
+}
+
+TEST(rowsOfASwitchAreHiddenWhileItIsOff) {
+    static bool isOn;
+    static constexpr Item items[] = {
+        Toggle("Hole", isOn),
+        Number("Size", number, range).partOf(isOn),
+        Section("Only while on"),
+        Action("Move", act).partOf(isOn),
+        Section("Others"),
+        Action("Run", act),
+        Action("Last", act).partOf([] { return number == 3; }),
+    };
+    static constexpr Page page = {.title = "Holes", .items = items};
+    isOn = false;
+    number = 0;
+    const PinnedRows none;
+    const RowOrder off(page, none);
+    CHECK_EQUAL(off.size(), 3);
+    CHECK_EQUAL(off.rowAt(0), 0);
+    CHECK_EQUAL(off.rowAt(1), 4);
+    CHECK_EQUAL(off.rowAt(2), 5);
+    CHECK_EQUAL(off.placeOf(5), 2);
+    CHECK_EQUAL(off.positionOf(2), 2);
+    number = 3;
+    CHECK_EQUAL(RowOrder(page, none).size(), 4);
+    CHECK(items[1].isPart());
+    CHECK(items[6].isPart());
+    isOn = true;
+    const RowOrder all(page, none);
+    CHECK_EQUAL(all.size(), count(items));
+    for (int32_t row = 0; row < count(items); row++) {
+        CHECK_EQUAL(all.placeOf(row), row);
+        CHECK_EQUAL(all.rowAt(row), row);
+    }
+
+    /* A pinned row stays, and the cursor of one that is hidden goes to the row above it. */
+    isOn = false;
+    number = 0;
+    const PinnedRows pinned = {.rows = {1}, .count = 1};
+    const RowOrder withPin(page, pinned);
+    CHECK_EQUAL(withPin.rowAt(1), 1);
+    CHECK_EQUAL(withPin.size(), 6);
+    isOn = true;
+    Menu menu(page, 10);
+    menu.tap(buttons::padDown);
+    CHECK_EQUAL(menu.cursor(), 1);
+    isOn = false;
+    menu.tap(0);
+    CHECK_EQUAL(menu.cursor(), 0);
+    menu.tap(buttons::padDown);
+    CHECK_EQUAL(menu.cursor(), 5);
+}
+
+TEST(aPageLeavesOutWhatIsNotThere) {
+    static bool isFull[3];
+    static constexpr auto isSlotFull = [](const Item &item) { return item.context<bool>(); };
+    static constexpr Item items[] = {
+        Section("Slots").thereWhile([](const Item & /*item*/) { return isFull[0]; }),
+        Action("First", act).with(&isFull[0]).thereWhile(isSlotFull),
+        Action("Second", act).with(&isFull[1]).thereWhile(isSlotFull),
+        Action("Third", act).with(&isFull[2]).thereWhile(isSlotFull),
+        Action("Save", act),
+    };
+    static constexpr Page page = {.title = "Slots", .items = items};
+    isFull[0] = false;
+    isFull[1] = isFull[2] = true;
+    CHECK(!items[1].isPart());
+    const PinnedRows none;
+    CHECK_EQUAL(RowOrder(page, none).size(), 3);
+    CHECK_EQUAL(RowOrder(page, none).rowAt(0), 2);
+
+    Menu menu(page, 10);
+    CHECK_EQUAL(menu.cursor(), 2);
+    menu.tap(buttons::padDown);
+    isFull[2] = false;
+    menu.tap(0);
+    CHECK_EQUAL(menu.cursor(), 2);
+    isFull[1] = false; /* no row above it is there */
+    menu.tap(0);
+    CHECK_EQUAL(menu.cursor(), 4);
 }
 
 TEST(writesTheValuesOfItems) {
@@ -515,7 +711,7 @@ TEST(aPageBesideTheCategoriesHasItsOwnNumberOfRows) {
     static constexpr Item items[] = {Submenu("Long", longPage), Submenu("Nested", nestedPage)};
     static constexpr Page root = {.title = "Root", .items = items};
     Menu menu(root);
-    menu.navigation.setVisibleRows(4, 7);
+    menu.navigation.setVisibleRows({.usual = 4, .besideCategories = 7, .inWindow = 4});
     CHECK_EQUAL(menu.navigation.visibleRows(), 4);
     CHECK_EQUAL(menu.navigation.firstPageRows(), 2);
     menu.navigation.setCategories(true);

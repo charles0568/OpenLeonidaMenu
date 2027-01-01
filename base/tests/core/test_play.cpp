@@ -3,6 +3,8 @@
 #include "game.hpp"
 #include "menu.hpp"
 
+#include "core/notice.hpp"
+
 using namespace ol;
 
 namespace {
@@ -85,14 +87,14 @@ TEST(greetsOnceWithTheChosenCombo) {
     CHECK_EQUAL(test::game.helpCalls, 1);
 }
 
-TEST(doesNotAddAHelpTextThatIsOnTheScreen) {
+TEST(aTextWithCodesIsNotAddedWhileItIsOnTheScreen) {
     test::start();
-    CHECK(showHelp("No room."));
-    CHECK(showHelp("No room."));
+    CHECK(showHelp("~b~No room."));
+    CHECK(showHelp("~b~No room."));
     CHECK_EQUAL(test::game.helpCalls, 1);
-    CHECK(showHelp("Saved."));
+    CHECK(showHelp("~b~Saved."));
     CHECK_EQUAL(test::game.helpCalls, 2);
     test::game.clock += 11'000'000;
-    CHECK(showHelp("Saved."));
+    CHECK(showHelp("~b~Saved."));
     CHECK_EQUAL(test::game.helpCalls, 3);
 }

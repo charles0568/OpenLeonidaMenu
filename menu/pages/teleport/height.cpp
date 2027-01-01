@@ -13,7 +13,7 @@ void goForward() {
     const Entity moved = vehicle ? Entity(vehicle) : Entity(player);
     Vec3 step = moved.forward() * static_cast<float>(distance);
     step.z = 0.0F;
-    Player::teleport(moved.position() + step);
+    Player::teleport(moved.position() + step, Arrival::Level);
 }
 
 void goUpTo(float height) {
@@ -34,20 +34,20 @@ constexpr Setting settings[] = {
 
 constexpr Item items[] = {
     Action("Teleport forward", goForward)
-        .needs(needs<Player::teleportNeeds>)
-        .about("Through walls too, at the height where you are"),
-    Number("Forward distance (m)", distance, distanceRange),
+        .needs(needs<Player::teleportNeeds, rayNeeds>)
+        .about("Through walls too, on the same floor or along the ground"),
+    Number("How far forward", distance, distanceRange, " m").about("For Teleport forward"),
     Action("Teleport up", [] { goUpTo(static_cast<float>(altitude)); })
         .needs(needs<Player::teleportNeeds>)
         .about("You fall down again, so have a parachute or an aircraft"),
-    Number("Teleport up altitude (m)", altitude, altitudeRange),
-    Action("Teleport to space (4 km)", [] { goUpTo(4000.0F); })
+    Number("How high up", altitude, altitudeRange, " m").about("For Teleport up: the height above the sea"),
+    Action("Teleport to space", [] { goUpTo(4000.0F); })
         .needs(needs<Player::teleportNeeds>)
-        .about("You fall down again, so have a parachute or an aircraft"),
+        .about("4 km up; you fall down again, so have a parachute or an aircraft"),
 };
 
 } // namespace
 
 const Feature heightFeature = {.settings = settings};
 
-const Page heightPage = {.title = "Movement & height", .items = items};
+const Page heightPage = {.title = "Forward & up", .items = items};

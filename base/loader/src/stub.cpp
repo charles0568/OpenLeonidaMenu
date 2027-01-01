@@ -66,16 +66,6 @@ class CodeWriter {
 
 } // namespace
 
-MachineCode frameTrampoline(uint64_t lockAcquire, uint64_t tick) {
-    CodeWriter code;
-    code.bytes({0x48, 0x83, 0xec, 0x08}); /* sub rsp, 8 (aligns the stack for the calls) */
-    code.call(lockAcquire);               /* rdi still has the lock */
-    code.call(tick);
-    code.bytes({0x48, 0x83, 0xc4, 0x08}); /* add rsp, 8 */
-    code.bytes({0xc3});                   /* ret */
-    return code.take();
-}
-
 MachineCode padTrampoline(uint64_t previous, uint64_t coreExternalPad, uint64_t corePad) {
     CodeWriter code;
     code.bytes({0x53});             /* push rbx */
@@ -107,7 +97,7 @@ MachineCode padTrampoline(uint64_t previous, uint64_t coreExternalPad, uint64_t 
     code.bytes({0xf7, 0xd1});             /* not ecx */
     code.bytes({0x21, 0x0b});             /* and [rbx], ecx (hides these buttons from the game) */
     code.bytes({0x48, 0xc1, 0xe8, 0x20}); /* shr rax, 32 */
-    code.bytes({0x66, 0x89, 0x43, 0x06}); /* mov [rbx+6], ax (the right stick) */
+    code.bytes({0x89, 0x43, 0x04});       /* mov [rbx+4], eax (the sticks) */
 
     code.land(failed);
     code.bytes({0x44, 0x89, 0xe8}); /* mov eax, r13d */

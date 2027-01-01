@@ -68,13 +68,13 @@ constexpr Particle exhausts[] = {
     Particle::named("veh_plane_afterburner", "veh_core"),
 };
 constexpr const char *exhaustNames[] = {
-    "Off", "Backfire pops", "Nitrous flame", "Coal roll (R2)", "Afterburner", nullptr,
+    "Off", "Backfire pops", "Nitrous flame", "Coal roll", "Afterburner", nullptr,
 };
 static_assert(count(exhaustNames) == count(exhausts) + 2, "one name for each effect");
 constexpr int32_t backfire = 1;
 constexpr int32_t coalRoll = 3;
 
-constexpr const char *targetNames[] = {"Me", "Last aimed", "My vehicle", nullptr};
+constexpr const char *targetNames[] = {"Me", "My target", "My vehicle", nullptr};
 constexpr int32_t onMe = 0;
 constexpr int32_t onAimed = 1;
 constexpr int32_t onVehicle = 2;
@@ -88,9 +88,10 @@ int32_t burst;
 int32_t burstBone;
 int32_t burstTarget;
 bool repeat;
-int32_t repeatEvery; /* tenths of a second */
-int32_t scale;       /* tenths */
+float repeatEvery; /* seconds */
+int32_t scale;     /* percent */
 int32_t color;
+uint32_t ownColor;
 int32_t bodyEffect;
 int32_t wheelEffect;
 int32_t exhaustEffect;
@@ -110,12 +111,22 @@ bool isBurstWanted; /* it is shown when its file is there */
 bool isPlaceWanted;
 float sinceBurst;
 
+/* Those of the base and one more. */
+constexpr const char *colorNames[] = {
+    "Natural", "Red", "Green", "Blue", "Purple", "Gold", "Rainbow", "Own colour", nullptr,
+};
+constexpr int32_t ownChoice = count(colorNames) - 2;
+
+uint32_t shownOwnColor() {
+    return color == ownChoice ? ownColor : noColor;
+}
+
 const Particle *chosen(int32_t choice) {
     return choice > 0 ? &loops[choice - 1] : nullptr;
 }
 
 float effectScale() {
-    return static_cast<float>(scale) * 0.1F;
+    return static_cast<float>(scale) / 100.0F;
 }
 
 Entity targetOfBurst() {
@@ -144,7 +155,7 @@ void showBurst() {
 
 void repeatBurst() {
     sinceBurst += frameSeconds();
-    if (repeat && sinceBurst >= static_cast<float>(repeatEvery) * 0.1F) {
+    if (repeat && sinceBurst >= repeatEvery) {
         sinceBurst = 0.0F;
         isBurstWanted = true;
     }
@@ -179,7 +190,7 @@ void popExhaust(const Vehicle &vehicle) {
 
 void updateExhaust(const Vehicle &vehicle) {
     const bool isOn = exhaustEffect > backfire && (exhaustEffect != coalRoll || padInput().isHeld(buttons::r2));
-    exhaustLoop.update(isOn ? &exhausts[exhaustEffect - 1] : nullptr, vehicle, effectScale(), color);
+    exhaustLoop.update(isOn ? &exhausts[exhaustEffect - 1] : nullptr, vehicle, effectScale(), color, shownOwnColor());
     if (exhaustEffect == backfire && vehicle) {
         popExhaust(vehicle);
     }
@@ -190,7 +201,7 @@ class PlacedEffects {
   public:
     void add(const Particle &particle, const Vec3 &position) {
         stopParticle(numbers_[next_]);
-        numbers_[next_] = placeParticle(particle, position, effectScale(), color);
+        numbers_[next_] = placeParticle(particle, position, effectScale(), color, shownOwnColor());
         next_ = (next_ + 1) % count(numbers_);
     }
 
@@ -234,16 +245,16 @@ void frame() {
         placeHere();
     }
     const Vehicle vehicle = player.vehicle();
-    bodyLoop.update(chosen(bodyEffect), player, effectScale(), color);
-    riderLoop.update(ghostRider ? &fire : nullptr, player, effectScale(), color);
-    wheelLoop.update(ghostRider ? &fire : chosen(wheelEffect), vehicle, effectScale(), color);
-    vehicleLoop.update(chosen(vehicleEffect), vehicle, effectScale(), color);
-    aimedLoop.update(chosen(aimedEffect), aimed, effectScale(), color);
+    bodyLoop.update(chosen(bodyEffect), player, effectScale(), color, shownOwnColor());
+    riderLoop.update(ghostRider ? &fire : nullptr, player, effectScale(), color, shownOwnColor());
+    wheelLoop.update(ghostRider ? &fire : chosen(wheelEffect), vehicle, effectScale(), color, shownOwnColor());
+    vehicleLoop.update(chosen(vehicleEffect), vehicle, effectScale(), color, shownOwnColor());
+    aimedLoop.update(chosen(aimedEffect), aimed, effectScale(), color, shownOwnColor());
     updateExhaust(vehicle);
 }
 
-constexpr IntRange scaleRange = {.min = 2, .max = 30, .step = 1, .initial = 10};
-constexpr IntRange repeatRange = {.min = 2, .max = 50, .step = 1, .initial = 10};
+constexpr IntRange scaleRange = {.min = 20, .max = 300, .step = 10, .initial = 100};
+constexpr FloatRange repeatRange = {.min = 0.2F, .max = 5.0F, .step = 0.1F, .initial = 1.0F, .decimals = 1};
 
 const Setting settings[] = {
     {"ghost_rider", ghostRider, false},
@@ -253,49 +264,68 @@ const Setting settings[] = {
     {"fx_wheels", wheelEffect, loopNames, 0},
     {"fx_exhaust", exhaustEffect, exhaustNames, 0},
     {"fx_vehicle", vehicleEffect, loopNames, 0},
-    {"fx_scale", scale, scaleRange},
-    {"fx_repeat", repeatEvery, repeatRange},
-    {"fx_color", color, particleColors, 0},
+    {"fx_size", scale, scaleRange},
+    {"fx_seconds", repeatEvery, repeatRange},
+    {"fx_color", color, colorNames, 0},
+    {"fx_own_color", ownColor, 0x00E5FF},
 };
 
 constexpr const OffsetId *effectNeeds = needs<particleNeeds>;
 
-constexpr Item moreItems[] = {
-    Choice("One-shot target", burstTarget, targetNames).about("Last aimed: whoever or whatever you aimed at with L2"),
-    Toggle("Repeat one-shot", repeat).needs(effectNeeds).about("Shows One-shot FX again and again"),
-    Number("Repeat every (0.1 s)", repeatEvery, repeatRange).about("10 is one second"),
-    Choice("Looped on last aimed", aimedEffect, loopNames)
+constexpr Item moreParticleItems[] = {
+    Choice("Short effect on", burstTarget, targetNames).about("My target: whoever or whatever you aimed at with L2"),
+    Toggle("Repeat the short effect", repeat)
+        .foundBy("one-shot fx loop")
+        .needs(effectNeeds)
+        .about("Shows it again and again"),
+    Number("Repeat every", repeatEvery, repeatRange, " s").partOf(repeat).about("The time between two short effects"),
+    Choice("Effect on my target", aimedEffect, loopNames)
+        .foundBy("looped fx")
         .needs(needs<particleNeeds, cameraRayNeeds>)
-        .about("Stays on whoever or whatever you aimed at with L2"),
-    Choice("Looped on my vehicle", vehicleEffect, loopNames).needs(effectNeeds),
-    Choice("Loop colour", color, particleColors)
-        .color([](const Item & /*item*/) { return particleColorAt(color); })
+        .about("Stays on whoever or whatever you aimed at with L2, until you choose Off"),
+    Choice("Effect on my vehicle", vehicleEffect, loopNames)
+        .foundBy("looped fx car")
+        .needs(effectNeeds)
+        .about("Stays on it until you choose Off"),
+    Choice("Colour of the effects", color, colorNames)
+        .color([](const Item & /*item*/) { return color == ownChoice ? ownColor : particleColorAt(color); })
         .needs(needs<natives::particleColor>)
-        .about("Not every effect can change its colour"),
-    Choice("Place looped FX here", placedEffect, loopNames)
+        .about("For effects that stay; not every one can change its colour"),
+    ColorPicker("Own effect colour", ownColor)
+        .partOf([] { return color == ownChoice; })
+        .needs(needs<natives::particleColor>)
+        .about("Effects that you left somewhere keep the one they had"),
+    Choice("Leave an effect here", placedEffect, loopNames)
+        .foundBy("place looped fx")
         .onConfirm([] { isPlaceWanted = true; })
         .needs(needs<particleNeeds, natives::particlePlace>)
-        .about("Cross leaves it where you stand; up to 8 of them"),
-    Action("Remove placed FX", [] { placedEffects.removeAll(); }).needs(needs<natives::particleStop>),
+        .about("Cross puts it where you stand, and it stays there; up to 8 of them"),
+    Action("Remove the effects I left", [] { placedEffects.removeAll(); })
+        .foundBy("delete fx")
+        .needs(needs<natives::particleStop>)
+        .about("All those from Leave an effect here"),
 };
 
-constexpr Page morePage = {.title = "More particles", .items = moreItems};
-
-constexpr Item items[] = {
-    Choice("One-shot FX", burst, burstNames)
+constexpr Item particleItems[] = {
+    Choice("Short effect", burst, burstNames)
+        .foundBy("one-shot fx")
         .onConfirm([] { isBurstWanted = true; })
         .needs(effectNeeds)
         .about("Cross shows it once"),
-    Choice("One-shot on", burstBone, burstBoneNames).about("The part of the body where One-shot FX appears"),
-    Choice("Looped body FX", bodyEffect, loopNames)
+    Choice("Part of the body", burstBone, burstBoneNames).about("Where on you the short effect appears"),
+    Choice("Effect on my body", bodyEffect, loopNames)
+        .foundBy("looped fx")
         .needs(effectNeeds)
         .about("Stays on your head and hands until you choose Off"),
-    Choice("Car wheel trail", wheelEffect, loopNames).needs(effectNeeds),
-    Choice("Exhaust FX", exhaustEffect, exhaustNames)
+    Choice("Wheel trail", wheelEffect, loopNames)
+        .needs(effectNeeds)
+        .about("The wheels of your vehicle leave it behind"),
+    Choice("Exhaust effect", exhaustEffect, exhaustNames)
         .needs(effectNeeds)
         .about("Backfire pops when you let go of R2; Coal roll while you hold it"),
-    Number("FX scale (10 = normal)", scale, scaleRange),
-    Submenu("More particles", morePage),
+    Number("Size of the effects", scale, scaleRange, "%")
+        .foundBy("fx scale")
+        .about("For all effects of this page; 100% is normal"),
 };
 
 } // namespace
@@ -314,4 +344,5 @@ const Feature particlesFeature = {
         },
 };
 
-const Page particlesPage = {.title = "Particles Menu", .items = items};
+const Rows moreParticleRows = moreParticleItems;
+const Rows particleRows = particleItems;

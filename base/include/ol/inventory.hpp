@@ -63,12 +63,16 @@ class Inventory {
 struct InventoryData {
     uint64_t unknown1;
     uint32_t owner; /* scripts use it as the id of the inventory */
-    uint8_t unknown2[0x184];
+    uint32_t character;
+    uint8_t unknown2[0x68];
+    uintptr_t holders[13]; /* of what that character has, such as the wardrobe */
+    uint8_t unknown3[0xb0];
     uint8_t contents[0x224];
     uint32_t count;
     uintptr_t items;
 };
 
+static_assert(offsetof(InventoryData, holders) == 0x78, "inventories must match the game");
 static_assert(offsetof(InventoryData, contents) == 0x190, "inventories must match the game");
 static_assert(offsetof(InventoryData, items) == 0x3b8, "inventories must match the game");
 

@@ -6,7 +6,7 @@
 
 namespace ol {
 
-enum class Align : uint8_t { Left, Center, Right };
+enum class Align : int32_t { Left, Center, Right };
 
 struct TextBox {
     float x = 0.0F;
@@ -17,7 +17,7 @@ struct TextBox {
 };
 
 /* Fonts of the game, in the order of fontNames in theme.hpp. */
-enum class TextFont : uint8_t {
+enum class TextFont : int32_t {
     Condensed,
     Regular,
     Bold,

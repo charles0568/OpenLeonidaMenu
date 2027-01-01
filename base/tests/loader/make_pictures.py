@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""Make the pictures for test_png_reader.cpp again: python3 base/tests/loader/make_pictures.py"""
+"""Make the pictures for the tests of the loader again: python3 base/tests/loader/make_pictures.py
+
+The JPEG files need cjpeg of libjpeg-turbo.
+"""
 
 import struct
+import subprocess
 import zlib
 from pathlib import Path
 
@@ -50,6 +54,14 @@ def png(kind, size, pixel, extra=b"", strategy=zlib.Z_DEFAULT_STRATEGY):
     )
 
 
+def jpeg(*options):
+    """Colours that change slowly, so that little is lost."""
+    pixels = b"".join(bytes((x * 7, y * 9, 128)) for y in range(HEIGHT) for x in range(WIDTH))
+    picture = f"P6 {WIDTH} {HEIGHT} 255\n".encode() + pixels
+    command = ["cjpeg", "-quality", "95", *options]
+    return subprocess.run(command, input=picture, capture_output=True, check=True).stdout
+
+
 def main():
     folder = Path(__file__).parent
     colors = chunk(b"PLTE", bytes([255, 0, 0, 0, 255, 0, 0, 0, 255])) + chunk(b"tRNS", bytes([255, 128]))
@@ -57,6 +69,10 @@ def main():
         "rgb.png": png(2, 3, lambda x, y: (x * 8, y * 10, x * y % 256)),
         "rgba.png": png(6, 4, lambda x, y: (x * 8, y * 10, x * y % 256, 255 - x), strategy=zlib.Z_FIXED),
         "palette.png": png(3, 1, lambda x, y: ((x + y) % 3,), colors),
+        "plain.jpg": jpeg("-baseline", "-sample", "2x2", "-restart", "1B"),
+        "progressive.jpg": jpeg("-progressive", "-sample", "2x1"),
+        "grey.jpg": jpeg("-grayscale", "-optimize"),
+        "rgb.jpg": jpeg("-rgb"),
     }
     for name, data in pictures.items():
         (folder / name).write_bytes(data)

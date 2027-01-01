@@ -20,7 +20,7 @@ namespace ol {
 extern const Feature quickWheelFeature;
 extern const Page quickWheelPage;
 
-/* Whether it is on the screen. The game goes on, without the right stick, L1 and R1. */
+/* Whether it is on the screen. The game nearly stands still, and does not get the right stick, L1 and R1. */
 bool isQuickWheelOpen();
 
 } // namespace ol

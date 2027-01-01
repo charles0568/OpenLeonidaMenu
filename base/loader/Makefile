@@ -10,7 +10,7 @@ ifeq ($(wildcard $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk),)
 endif
 include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 
-SRC      := $(wildcard base/loader/src/*.cpp) base/core/src/text.cpp
+SRC      := $(wildcard base/loader/src/*.cpp) base/core/src/text.cpp base/core/src/translation.cpp
 CXXFLAGS := -std=c++20 -fno-exceptions -fno-rtti -Wall -Wextra -Wno-missing-field-initializers -Werror -O2 \
             -Ibase/loader/include -Ibase/core/include -Ibase/include -I$(GENERATED) -isystem base/third_party
 
@@ -25,6 +25,11 @@ endif
 # Loads as into a game that hides its code, to try that way on a console that shows it.
 ifeq ($(HIDE_CODE),1)
 CXXFLAGS += -DOL_HIDE_CODE
+endif
+
+# Passes on what the core changed in the game: base/docs/TRACE.md.
+ifneq ($(filter 1 2,$(TRACE)),)
+CXXFLAGS += -DOL_TRACE=$(TRACE)
 endif
 
 # One folder of objects for each output, as the flags differ.

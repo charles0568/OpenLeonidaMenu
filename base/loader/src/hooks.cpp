@@ -3,10 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <iterator>
 #include <ranges>
 #include <vector>
 
-#include "ol_loader/frame_source.hpp"
 #include "ol_loader/log.hpp"
 #include "ol_loader/stub.hpp"
 #include "ol_loader/verify.hpp"
@@ -74,21 +74,24 @@ bool isExpected(const Game &game, const Slot &slot, AddressId routine) {
     return false;
 }
 
-/* The four slots that are hooked in either way. */
+/* What leads to the core. All of them are in the game's data, so that a game that hides its code has them too. */
 struct Slots {
-    Slot pad;
     Slot render;
     Slot image;
     Slot sound;
+    Slot pad;
+    Slot script;
 };
 
 std::optional<Slots> readSlots(const Game &game) {
-    const std::optional<Slot> pad = readSlot(game, "controller", addresses::padSlot);
     const std::optional<Slot> render = readSlot(game, "render", addresses::acquireSlot);
     const std::optional<Slot> image = readSlot(game, "image", addresses::imageSlot);
     const std::optional<Slot> sound = readSlot(game, "sound", addresses::soundSlot);
-    if (!pad || !render || !image || !sound || !isExpected(game, *render, addresses::acquireRoutine) ||
-        !isExpected(game, *image, addresses::imageRoutine) || !isExpected(game, *sound, addresses::soundRoutine)) {
+    const std::optional<Slot> pad = readSlot(game, "controller", addresses::padSlot);
+    const std::optional<Slot> script = readSlot(game, "script", addresses::scriptSlot);
+    if (!render || !image || !sound || !pad || !script || !isExpected(game, *render, addresses::acquireRoutine) ||
+        !isExpected(game, *image, addresses::imageRoutine) || !isExpected(game, *sound, addresses::soundRoutine) ||
+        !isExpected(game, *script, addresses::scriptRoutine)) {
         return std::nullopt;
     }
     if (!isImportLoaded(pad->routine, game.base, game.address(addresses::padStub))) {
@@ -98,7 +101,41 @@ std::optional<Slots> readSlots(const Game &game) {
     if (isInImage(game.base, pad->routine)) {
         log("hooks: another tool reads the controller at ", Hex{pad->routine}, ", it stays in use");
     }
-    return Slots{.pad = *pad, .render = *render, .image = *image, .sound = *sound};
+    return Slots{.render = *render, .image = *image, .sound = *sound, .pad = *pad, .script = *script};
+}
+
+/* A slot and where it will lead. */
+struct Change {
+    Slot slot;
+    uint64_t trampoline;
+
+    [[nodiscard]] Patch patch() const { return slot.patchTo(trampoline); }
+};
+
+using Changes = std::array<Change, 5>;
+
+/* Writes the trampolines, which nothing leads to yet. */
+std::optional<Changes> prepareChanges(const Game &game, const LoadedCore &core) {
+    const std::optional<Slots> slots = readSlots(game);
+    if (!slots) {
+        return std::nullopt;
+    }
+    const auto &[render, image, sound, pad, script] = *slots;
+    TrampolineWriter trampolines(core.trampolines);
+    /* The scripts come last, as the menu does nothing without them. Their tick comes after the routine and leaves its
+     * result alone, as the one of the render hook does. */
+    const Changes changes = {{
+        {render, trampolines.add(renderTrampoline(render.routine, core.render))},
+        {image, trampolines.add(imageTrampoline(image.routine, core.image))},
+        {sound, trampolines.add(soundTrampoline(sound.routine, core.sound))},
+        {pad, trampolines.add(padTrampoline(pad.routine, core.externalPad, core.pad))},
+        {script, trampolines.add(renderTrampoline(script.routine, core.tick))},
+    }};
+    if (!trampolines.write(game.process)) {
+        log("hooks: could not write the trampolines");
+        return std::nullopt;
+    }
+    return changes;
 }
 
 void undo(const Process &process, const std::vector<Patch> &patches, size_t count) {
@@ -119,25 +156,6 @@ bool applyAll(const Process &process, const std::vector<Patch> &patches) {
         }
     }
     return true;
-}
-
-/* Leads the game's frames to the tick of the core. */
-std::optional<std::vector<Patch>> patchFrames(const Game &game, const LoadedCore &core, TrampolineWriter &trampolines) {
-    std::vector<Patch> patches;
-    for (const FrameSource &source : findFrameSources(game)) {
-        const bool isCall = source.kind == FrameSource::Kind::Call;
-        if (isCall && !isReachable(source.address, core.trampolines)) {
-            log("hooks: the trampolines at ", Hex{core.trampolines}, " are too far away");
-            return std::nullopt;
-        }
-        const uint64_t trampoline = trampolines.add(isCall ? frameTrampoline(source.routine, core.tick)
-                                                           : renderTrampoline(source.routine, core.tick));
-        patches.push_back({.name = "frame",
-                           .address = source.address,
-                           .before = source.leadingTo(source.routine),
-                           .after = source.leadingTo(trampoline)});
-    }
-    return patches.empty() ? std::nullopt : std::optional(patches);
 }
 
 uint64_t asAddress(const std::vector<uint8_t> &bytes) {
@@ -171,74 +189,40 @@ void Hooks::remove() const {
 }
 
 std::optional<Hooks> installHooks(const Game &game, const LoadedCore &core) {
-    const std::optional<Slots> slots = readSlots(game);
-    if (!slots) {
+    const std::optional<Changes> changes = prepareChanges(game, core);
+    if (!changes) {
         return std::nullopt;
     }
-
-    TrampolineWriter trampolines(core.trampolines);
-    std::optional<std::vector<Patch>> patches = patchFrames(game, core, trampolines);
-    if (!patches) {
+    std::vector<Patch> patches;
+    std::ranges::transform(*changes, std::back_inserter(patches), &Change::patch);
+    if (!applyAll(game.process, patches)) {
         return std::nullopt;
     }
-    const std::array<Patch, 4> others = {
-        slots->pad.patchTo(trampolines.add(padTrampoline(slots->pad.routine, core.externalPad, core.pad))),
-        slots->render.patchTo(trampolines.add(renderTrampoline(slots->render.routine, core.render))),
-        slots->image.patchTo(trampolines.add(imageTrampoline(slots->image.routine, core.image))),
-        slots->sound.patchTo(trampolines.add(soundTrampoline(slots->sound.routine, core.sound))),
-    };
-    patches->insert(patches->end(), others.begin(), others.end());
-    if (!trampolines.write(game.process)) {
-        log("hooks: could not write the trampolines");
-        return std::nullopt;
-    }
-    if (!applyAll(game.process, *patches)) {
-        return std::nullopt;
-    }
-    log("hooks: frame, controller, render, image and sound in place");
-    return Hooks(game.process, std::move(*patches));
+    log("hooks: script, controller, render, image and sound in place");
+    return Hooks(game.process, std::move(patches));
 }
 
 std::optional<Hooks> installDataHooks(const Game &game, const LoadedCore &core) {
     const Process &process = game.process;
-    const std::optional<Slots> slots = readSlots(game);
-    if (!slots) {
+    const std::optional<Changes> changes = prepareChanges(game, core);
+    if (!changes) {
         return std::nullopt;
     }
-    struct Change {
-        Slot slot;
-        uint64_t trampoline;
-    };
-    const std::optional<FrameSource> scripts = findScriptSource(game);
-    if (!scripts) {
-        return std::nullopt;
-    }
-    const Slot script = {.name = "script", .address = scripts->address, .routine = scripts->routine};
-    TrampolineWriter trampolines(core.trampolines);
-    /* The scripts come last, as the menu does nothing without them. Like the others, the tick comes after the routine
-     * and leaves its result alone. */
-    const std::array<Change, 5> changes = {{
-        {slots->render, trampolines.add(renderTrampoline(slots->render.routine, core.render))},
-        {slots->image, trampolines.add(imageTrampoline(slots->image.routine, core.image))},
-        {slots->sound, trampolines.add(soundTrampoline(slots->sound.routine, core.sound))},
-        {slots->pad, trampolines.add(padTrampoline(slots->pad.routine, core.externalPad, core.pad))},
-        {script, trampolines.add(renderTrampoline(script.routine, core.tick))},
-    }};
-    if (!trampolines.write(process) || !process.makeRunnable(core.trampolines, core.codeSize)) {
+    if (!process.makeRunnable(core.trampolines, core.codeSize)) {
         log("hooks: could not make the core run");
         return std::nullopt;
     }
     std::vector<Patch> patches;
-    for (size_t i = 0; i < changes.size(); i++) {
-        const Slot &slot = changes[i].slot;
-        if (process.replaceAddress(slot.address, slot.routine, changes[i].trampoline)) {
-            patches.push_back(slot.patchTo(changes[i].trampoline));
+    for (size_t i = 0; i < changes->size(); i++) {
+        const auto &[slot, trampoline] = (*changes)[i];
+        if (process.replaceAddress(slot.address, slot.routine, trampoline)) {
+            patches.push_back(slot.patchTo(trampoline));
             continue;
         }
         log("hooks: could not write the ", slot.name, " hook, undoing the others");
         while (i-- > 0) {
-            static_cast<void>(
-                process.replaceAddress(changes[i].slot.address, changes[i].trampoline, changes[i].slot.routine));
+            const Change &done = (*changes)[i];
+            static_cast<void>(process.replaceAddress(done.slot.address, done.trampoline, done.slot.routine));
         }
         return std::nullopt;
     }

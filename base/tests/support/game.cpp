@@ -3,6 +3,7 @@
 #include "fake_gfx.hpp"
 #include "fake_natives.hpp"
 
+#include "core/notice.hpp"
 #include "core/play.hpp"
 #include "core/view.hpp"
 #include "ol/game.hpp"
@@ -25,6 +26,7 @@ uint64_t readClock() {
 void showHelpBox(uintptr_t manager, const char *text) {
     if (manager == reinterpret_cast<uintptr_t>(game.helpManager)) {
         game.help = text;
+        game.message = text;
         game.helpCalls++;
     }
     if (game.onHelp) {
@@ -85,9 +87,15 @@ void putOffsets() {
 void putRest(const OffsetId *needs) {
     for (; needs->index != 0; needs++) {
         if (!needs->isKnown()) {
-            put(*needs, +[](NativeContext * /*context*/) {});
+            put(*needs, +[](NativeContext * /*context*/) -> uintptr_t { return 0; });
         }
     }
+}
+
+OwnTheme ownTheme(const char *name) {
+    OwnTheme theme = {.name = {}, .look = builtInThemes[0].look};
+    copyText(theme.name, name);
+    return theme;
 }
 
 void startWithoutHud(const char *settings, List<const OwnTheme> themes) {
@@ -134,12 +142,23 @@ uint32_t frame(uint32_t buttons) {
         .x = static_cast<int8_t>(answer.rightX - 128),
         .y = static_cast<int8_t>(answer.rightY - 128),
     };
+    game.seenLeftStick = {
+        .x = static_cast<int8_t>(answer.leftX - 128),
+        .y = static_cast<int8_t>(answer.leftY - 128),
+    };
     game.frameIndex++;
     shared.cpuTemperature = game.cpuTemperature;
     shared.chipTemperature = game.chipTemperature;
     shared.fanSpeed = game.fanSpeed;
+    shared.update.newest = game.newestVersion;
     fake::drawList().count = 0;
     ol_core_tick();
+    const char *const notice = currentNotice();
+    const std::string text = notice ? notice : "";
+    if (!text.empty() && text != game.notice) {
+        game.message = text;
+    }
+    game.notice = text;
     if (game.isHudVisible) {
         game.hud->render(1);
     }
@@ -188,6 +207,16 @@ bool select(const char *label) {
 uint32_t selectedSample() {
     const ViewRow *const row = selectedRow();
     return row ? row->sample : noColor;
+}
+
+bool hasDot(const char *label) {
+    static View view;
+    if (!copyView(view) || !view.menuOpen) {
+        return false;
+    }
+    const auto isIt = [label](const ViewRow &row) { return row.hasDot && std::strcmp(row.label, label) == 0; };
+    return std::any_of(view.rows, view.rows + view.rowCount, isIt) ||
+           std::any_of(view.categories, view.categories + view.categoryCount, isIt);
 }
 
 bool choose(const char *label) {

@@ -1,7 +1,5 @@
 #include "world/world.hpp"
 
-#include "common/slow_motion.hpp"
-
 using namespace ol;
 
 namespace {
@@ -10,13 +8,18 @@ int32_t hour;
 int32_t minute;
 bool frozen;
 int32_t speed;
+int32_t slowMotion;
 bool followRealTime;
 int32_t timeZone; /* hours from UTC, as the game does not know the console's */
 
-constexpr const char *speedNames[] = {"Game", "Real time", "x0.5", "x2", "x10", nullptr};
+constexpr const char *speedNames[] = {"Game's own", "Real time", "x0.5", "x2", "x10", nullptr};
 /* For World::setMinuteLength. */
 constexpr int32_t minuteLengths[] = {World::normalMinute, World::realMinute, 10000, 2500, 500};
 static_assert(count(speedNames) == count(minuteLengths) + 1, "one name for each speed");
+
+constexpr const char *slowNames[] = {"Off", "x0.75", "x0.5", "x0.25", nullptr};
+constexpr float slowScales[] = {1.0F, 0.75F, 0.5F, 0.25F};
+static_assert(count(slowNames) == count(slowScales) + 1, "one name for each scale");
 
 void readClock() {
     const TimeOfDay now = World::time();
@@ -106,9 +109,9 @@ constexpr IntRange minuteRange = {.min = 0, .max = 59, .step = 1, .initial = 0};
 constexpr const OffsetId *speedNeeds = needs<World::minuteNeeds>;
 
 constexpr Item items[] = {
-    Number("Hour", hour, hourRange).onChange(pickTime).needs(setNeeds),
-    Number("Minute", minute, minuteRange).onChange(pickTime).needs(setNeeds),
-    Toggle("Freeze time", frozen).needs(speedNeeds),
+    Number("Hour", hour, hourRange).onChange(pickTime).needs(setNeeds).about("Sets the clock of the game"),
+    Number("Minute", minute, minuteRange).onChange(pickTime).needs(setNeeds).about("Sets the clock of the game"),
+    Toggle("Freeze time", frozen).needs(speedNeeds).about("The clock of the game stands still"),
     Choice("Clock speed", speed, speedNames)
         .withoutPosition()
         .needs(speedNeeds)
@@ -116,10 +119,15 @@ constexpr Item items[] = {
     Toggle("Follow the real time", followRealTime)
         .needs(needs<menu::natives::realTime, World::minuteNeeds, World::timeNeeds>)
         .about("The clock of the game shows the real time; set your time zone below"),
-    Number("Hours from UTC", timeZone, zoneRange).about("For Follow the real time: your time zone"),
+    Number("Hours from UTC", timeZone, zoneRange, " h")
+        .partOf(followRealTime)
+        .about("Your time zone, such as -5 for New York in winter"),
     addHours<1>("+1 hour"),
     addHours<-1>("-1 hour"),
-    slowMotion::item,
+    Choice("Slow motion", slowMotion, slowNames)
+        .foundBy("slowmo bullet time")
+        .needs(needs<World::slowMotionNeeds>)
+        .about("Slows down the whole game"),
     Section("Presets"),
     preset<0>("Midnight 00:00"),
     preset<5>("Dawn 05:00"),
@@ -136,14 +144,14 @@ const Feature timeFeature = {
     .settings = settings,
     .frame =
         [] {
-            slowMotion::update();
+            World::slowDown(slowScales[slowMotion]);
             keepSpeed();
             keepRealTime();
         },
 };
 
 const Page timePage = {
-    .title = "Time Menu",
+    .title = "Time & slow motion",
     .items = items,
     .opened = [](const Page & /*page*/) { readClock(); },
     .hasFixedRows = true,

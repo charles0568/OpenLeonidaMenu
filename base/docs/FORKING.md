@@ -4,11 +4,11 @@ Everything you change is in `menu/`. Leave `base/` as it is, and updates will me
 
 ```
 menu/
-  config.mk      the name of your menu and its folder on the console
+  config.mk      the name of your menu, its folder on the console, and where its newest version stands
   VERSION        the version of your menu
   main.cpp       the first page, and the list of features
-  theme.cpp      the color themes, each with two colors for its bars, and a background and text color if you like
-  assets/        header.png and footer.png
+  themes/        a folder for each theme, with its theme.toml and header.png
+  languages/     a file for each language, with all texts of your menu
   offsets/       your own game addresses, one file per game version
   pages/         one folder per entry of the first page
   tests/         your tests; may be empty
@@ -19,14 +19,25 @@ make for example `menu/common/`.
 
 ## First steps
 
-1. Set the name and id in `menu/config.mk`, and the version in `menu/VERSION`.
-2. Replace the images in `menu/assets/`. They are stretched to the panel, so keep the shape.
-   Your players can add [themes of their own](THEMES.md) when the choice of a theme uses `themeNames`.
-3. Remove what you do not want: delete its folder in `menu/pages/` and the lines in `menu/main.cpp` that
+1. Set the name and id in `menu/config.mk`, and the version in `menu/VERSION`. When your players should
+   hear of [new versions](LOADER.md#newer-versions), set `UPDATE_URL` there to a file of yours with only the newest version
+   in it. The menu then asks for it by itself each time it is loaded. So make a `Toggle` for `config.updateCheck`, with
+   which players can switch that off, and lead to the news with
+   [`.dotWhile`](api/pages.md#a-dot-for-something-new) and `hasNewerVersion()`. If there is an address of ours, replace or
+   remove it: without one the menu never asks.
+2. Make your own [themes](THEMES.md) in `menu/themes/`. They are the same folders that players put on the console, so you
+   can try one there first and then copy it here. `DEFAULT_THEME` in `menu/config.mk` names the one that the menu has at
+   first. That one needs a picture and has to say everything, and all others have what they leave out from it, also those
+   of players. A mistake in a theme stops the build and tells you the line.
+   Your players can add their own when the choice of a theme uses `themeNames`.
+3. Change the words of the menu in `menu/languages/english.toml`, and leave out the languages that you do not want.
+   Players can add [their own](LANGUAGES.md). After you changed texts in the code, run
+   [`make texts`](api/languages.md#the-files-in-menulanguages).
+4. Remove what you do not want: delete its folder in `menu/pages/` and the lines in `menu/main.cpp` that
    mention it. If it has tests in `menu/tests/`, delete those too.
-4. Run `make test`, then `make deploy PS5_HOST=<address>`. Do this again after each change: the new build
+5. Run `make test`, then `make deploy PS5_HOST=<address>`. Do this again after each change: the new build
    [takes the place of the old one](LOADER.md#sending-another-build) while the game runs.
-5. To give your menu to others, commit your changes and run `make release`. The file in `build/release/` has the
+6. To give your menu to others, commit your changes and run `make release`. The file in `build/release/` has the
    version and the commit in its name, and neither debug information nor the names of your folders.
 
 ## Example: a new page

@@ -1,0 +1,54 @@
+# Everglades: the swamp in the evening.
+# What is not here is as in Dusk Compact, which shows everything that a theme can say.
+
+[colors]
+dark = "#0E2019"
+bar = "#1E4B3C"
+bar_text = "#DCE4D2"
+light = "#F6F5E6"
+soft = "#F7D774"
+icons = "#B9D59A"
+headings = "#B9D59A"
+heading_lines = "#4F7C5A"
+accent = "#A9D86E"
+accent_text = "#101010"
+quiet = "#98AB93"
+faint = "#607362"
+track = "#34463B"
+
+highlight = "#F7E7A6"
+highlight_text = "#12281F"
+highlight_soft = "#7A4A00"
+highlight_accent = "#2F6B3A"
+highlight_quiet = "#626A4E"
+highlight_faint = "#9D9C71"
+highlight_track = "#CDC48D"
+
+[fonts]
+titles = "sans"
+texts = "sans"
+
+[menu]
+opacity = 93
+corner_radius = 12
+
+[header]
+height = 180
+
+[row.selected]
+corner_radius = 0
+margin = 0
+
+[row.selected.edge]
+show = true
+color = "#E8792F"
+
+[switch]
+corner_radius = 3
+
+[slider]
+corner_radius = 2
+knob_width = 8
+
+[color_picker]
+corner_radius = 2

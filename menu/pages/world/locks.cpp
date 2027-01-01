@@ -1,8 +1,8 @@
 #include "common/door_abi.hpp"
+#include "world/this_safe.hpp"
 #include "world/world.hpp"
 
 #include "common/fixed_list.hpp"
-#include "common/second_press.hpp"
 
 using namespace ol;
 
@@ -123,31 +123,52 @@ struct SafeGroup {
 
 static_assert(sizeof(SafeGroup) == 0x890, "a group must match the game");
 
-/* Tells the character all codes, over some frames. */
+/* The start of the game's pool for the parts of texts that scripts make. */
+struct TextPool {
+    uint8_t unknown[0xc];
+    uint32_t places;
+    uint32_t used;
+};
+
+/* The scripts of the game hear of each new code. After many at once this pool was full, and then the game stops itself,
+ * so most of it stays free. */
+bool hasRoomForTexts() {
+    const uintptr_t pool = memory::readPointer(menu::addresses::scriptTexts.get());
+    if (pool == 0) {
+        return false;
+    }
+    const auto texts = memory::read<TextPool>(pool);
+    return texts.used < texts.places / 4;
+}
+
+/* Tells the character all codes, one at a time. */
 class SafeCodes {
   public:
-    void press() {
-        if (isRunning_ || !question_.confirms("This stays in your save. Press again to learn all safe codes.")) {
-            return;
+    void askToStart() {
+        if (!isRunning_) {
+            ask("Learn all safe codes?", "It is saved with your game and can't be undone.", [this] { start(); });
         }
-        isRunning_ = true;
-        next_ = 0;
-        learned_ = 0;
     }
 
     void update() {
         if (!isRunning_) {
             return;
         }
-        constexpr int32_t placesPerFrame = 4;
+        constexpr uint32_t framesPerCode = 4; /* the texts for a code come a little later */
+        if (frameNumber() % framesPerCode != 0 || !hasRoomForTexts()) {
+            return;
+        }
+        constexpr int32_t placesAtOnce = 4;
         constexpr uint32_t mostGroups = 0x1000;
         const uintptr_t table = menu::addresses::safeCodes.get();
         const auto groups = memory::read<uint32_t>(table);
         const uintptr_t first = memory::readPointer(table + 8);
         const int32_t places =
             first != 0 && groups <= mostGroups ? static_cast<int32_t>(groups) * SafeGroup::places : 0;
-        for (int32_t i = 0; i < placesPerFrame && next_ < places; i++) {
-            learn(first, next_++);
+        for (int32_t i = 0; i < placesAtOnce && next_ < places; i++) {
+            if (learn(first, next_++)) {
+                break;
+            }
         }
         if (next_ >= places) {
             isRunning_ = false;
@@ -156,23 +177,30 @@ class SafeCodes {
     }
 
   private:
-    void learn(uintptr_t first, int32_t place) {
+    void start() {
+        isRunning_ = true;
+        next_ = 0;
+        learned_ = 0;
+    }
+
+    /* Whether it was a new one. */
+    bool learn(uintptr_t first, int32_t place) {
         const uintptr_t group = first + (static_cast<uintptr_t>(place / SafeGroup::places) * sizeof(SafeGroup));
         const int32_t index = place % SafeGroup::places;
         if (memory::read<int8_t>(group + index) < 0) {
-            return;
+            return false;
         }
         const auto code = memory::read<uint32_t>(group + offsetof(SafeGroup, codes) +
                                                  (static_cast<uintptr_t>(index) * sizeof(SafeGroup::Code)));
         const Player player = Player::current();
         if (code == 0 || menu::natives::safeCodeKnown.call<bool>(code, player)) {
-            return;
+            return false;
         }
         menu::natives::safeCodeLearn.call(code, player, true, true);
         learned_++;
+        return true;
     }
 
-    SecondPress question_;
     bool isRunning_ = false;
     int32_t next_ = 0;
     int32_t learned_ = 0;
@@ -186,15 +214,22 @@ constexpr Setting settings[] = {
     {"master_key", masterKey, false},
 };
 
-constexpr Item items[] = {
-    Toggle("Master key (opens locked doors)", masterKey)
+constexpr Item masterKeyItems[] = {
+    Toggle("Master key", masterKey)
         .needs(
             needs<nearbyNeeds, menu::natives::doorLocked, menu::natives::doorSetLocked, menu::addresses::objectMapName,
                   menu::addresses::doorNumber, menu::addresses::doorFind, menu::values::doorWish>)
-        .about("Unlocks doors within 6 m; switching it off locks them again"),
-    Action("Learn all safe codes (for good)", [] { safeCodes.press(); })
-        .needs(needs<menu::natives::safeCodeKnown, menu::natives::safeCodeLearn, menu::addresses::safeCodes>)
-        .about("It stays in your save, so you have to press it twice"),
+        .about("Unlocks the doors of buildings within 6 m; switching it off locks them again"),
+};
+
+constexpr Item safeCodeItems[] = {
+    Action("Learn this safe's code", learnThisSafe)
+        .needs(needs<thisSafeNeeds>)
+        .about("Shows the code of the safe within 3 m, and keeps it in your save"),
+    Action("Learn all safe codes", [] { safeCodes.askToStart(); })
+        .needs(needs<menu::natives::safeCodeKnown, menu::natives::safeCodeLearn, menu::addresses::safeCodes,
+                     menu::addresses::scriptTexts>)
+        .about("It stays in your save"),
 };
 
 } // namespace
@@ -214,4 +249,5 @@ const Feature locksFeature = {
         },
 };
 
-const Page locksPage = {.title = "Doors & safes", .items = items};
+const Rows masterKeyRows = masterKeyItems;
+const Rows safeCodeRows = safeCodeItems;

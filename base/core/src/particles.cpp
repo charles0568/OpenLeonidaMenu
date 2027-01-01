@@ -1,5 +1,6 @@
 #include "ol/particles.hpp"
 
+#include "ol/color.hpp"
 #include "ol/entity.hpp"
 #include "ol/game.hpp"
 
@@ -44,8 +45,15 @@ float rainbowShade(uint32_t part) {
     return way > 1.0F ? 2.0F - way : way;
 }
 
-void paint(int32_t number, int32_t color) {
-    if (number <= 0 || color <= 0) {
+void paint(int32_t number, int32_t color, uint32_t ownColor) {
+    if (number <= 0 || (color <= 0 && ownColor == noColor)) {
+        return;
+    }
+    if (ownColor != noColor) {
+        constexpr float full = 255.0F;
+        const Channels own = channelsOf(ownColor);
+        natives::particleColor.call(number, static_cast<float>(own.red) / full, static_cast<float>(own.green) / full,
+                                    static_cast<float>(own.blue) / full, false);
         return;
     }
     if (color >= rainbow) {
@@ -86,9 +94,9 @@ void burstParticleAt(const Particle &particle, const Vec3 &position, float scale
     startAt(natives::particleStartAt, particle, position, rotation, scale);
 }
 
-int32_t placeParticle(const Particle &particle, const Vec3 &position, float scale, int32_t color) {
+int32_t placeParticle(const Particle &particle, const Vec3 &position, float scale, int32_t color, uint32_t ownColor) {
     const int32_t number = startAt(natives::particlePlace, particle, position, {}, scale);
-    paint(number, color);
+    paint(number, color, ownColor);
     return number;
 }
 
@@ -129,7 +137,8 @@ bool ParticleLoop::isRunning() const {
     return false;
 }
 
-void ParticleLoop::update(const Particle *particle, const Entity &entity, float scale, int32_t color) {
+void ParticleLoop::update(const Particle *particle, const Entity &entity, float scale, int32_t color,
+                          uint32_t ownColor) {
     constexpr uint32_t checkFrames = 30;
     constexpr uint32_t paintFrames = 6;
     const uint32_t now = frameNumber();
@@ -148,7 +157,7 @@ void ParticleLoop::update(const Particle *particle, const Entity &entity, float 
     }
     if (entity_ && now % paintFrames == 0) {
         for (const int32_t number : numbers_) {
-            paint(number, color);
+            paint(number, color, ownColor);
         }
     }
 }

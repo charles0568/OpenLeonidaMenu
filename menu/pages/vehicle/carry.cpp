@@ -6,8 +6,6 @@ namespace carry {
 
 namespace {
 
-enum class Mode : int32_t { Off, Above, Roof, Behind };
-
 Vehicle carried;
 Mode current = Mode::Off; /* how it is carried */
 bool mayBeLeft;           /* on the vehicle, from an earlier start of the menu */
@@ -15,7 +13,7 @@ bool mayBeLeft;           /* on the vehicle, from an earlier start of the menu *
 constexpr float reach = 25.0F; /* metres */
 
 void letGo(const Entity &vehicle) {
-    menu::natives::entityDetach.call(vehicle, true, true);
+    ol::natives::entityDetach.call(vehicle, true, true);
 }
 
 bool isAttached(const Entity &vehicle) {
@@ -88,14 +86,14 @@ void drop() {
 bool pickUp(Mode wanted) {
     const Vehicle carrier = Player::current().lastVehicle();
     if (wanted != Mode::Above && !carrier) {
-        showHelp("Get in a vehicle first.");
+        showProblem("Get in a vehicle first.");
         return false;
     }
     if (!carried) {
         carried = nearestVehicle();
     }
     if (!carried) {
-        showHelp("There is no vehicle near you.");
+        showProblem("There is no vehicle near you.");
         return false;
     }
     if (wanted != Mode::Above) {

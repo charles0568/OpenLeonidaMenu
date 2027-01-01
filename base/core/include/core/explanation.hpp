@@ -8,15 +8,21 @@
 
 namespace ol {
 
-inline constexpr size_t explanationCapacity = 200;
+inline constexpr size_t explanationCapacity = 300;
 
 class ExplanationText {
   public:
-    bool create(const gfx::Object &menu, const gfx::TextShadow &shadow);
+    bool create(const gfx::Object &menu);
     void release();
 
     /* Returns the place of the strip to draw behind it. Its height is 0 when there is no text, or no room for it. */
-    Box show(const char *text, const Panel &panel, const Theme &theme);
+    Box show(const char *text, const Panel &panel, const Theme &theme, const TextBarLook &look);
+
+    /* A message is larger, and stands on the end of the menu when there is no room beside it. */
+    Box showMessage(const char *text, const Panel &panel, const Theme &theme, const TextBarLook &look);
+
+    /* The same where the menu would start, while it is closed. */
+    Box showAlone(const char *text, const Panel &panel, const TextBarLook &look);
 
   private:
     static constexpr int32_t mostLines = 2;
@@ -30,6 +36,9 @@ class ExplanationText {
         bool operator==(const Fit &) const = default;
     };
 
+    /* Divides the text into lines. Returns how high its strip is. */
+    float measure(const char *text, const Panel &panel, const TextStyle &style);
+    void place(const Box &strip, const Panel &panel, uint32_t color) const;
     void divide(const char *text);
     bool divideAt(float size);
     [[nodiscard]] bool fits(const char *text) const;

@@ -1,10 +1,13 @@
 #include "teleport/finds.hpp"
+#include "teleport/found_ids.hpp"
 #include "teleport/jumps.hpp"
 #include "teleport/locations.hpp"
 
 using namespace ol;
 
 namespace {
+
+/* The names here are the same in every language. */
 
 /* Collectibles and other hidden things: name and where they are, in metres. */
 
@@ -748,46 +751,92 @@ constexpr CatalogEntry viewpoints[] = {
     place("Viewpoints (viewpoint, 189 m)", 2310.7F, -6537.9F, 188.9F),
 };
 
-constexpr CatalogGroup all[] = {
-    {.name = "Cards: America's Next Top Hooker Trading Cards", .entries = cardsAmericaSNextTopHookerTradingCards},
-    {.name = "Cards: Backyard Wrestling", .entries = cardsBackyardWrestling},
-    {.name = "Cards: Delights", .entries = cardsDelights},
-    {.name = "Cards: ED Comics Universe", .entries = cardsEdComicsUniverse},
-    {.name = "Cards: Jack of Hearts", .entries = cardsJackOfHearts},
-    {.name = "Cards: Liberty City Penetrators", .entries = cardsLibertyCityPenetrators},
-    {.name = "Cards: Liberty City Swingers", .entries = cardsLibertyCitySwingers},
-    {.name = "Cards: Liberty City Wrath", .entries = cardsLibertyCityWrath},
-    {.name = "Cards: Los Santos Corkers", .entries = cardsLosSantosCorkers},
-    {.name = "Cards: Los Santos Panic", .entries = cardsLosSantosPanic},
-    {.name = "Cards: Los Santos Pounders", .entries = cardsLosSantosPounders},
-    {.name = "Cards: NINE1NINE", .entries = cardsNine1nine},
-    {.name = "Cards: Right Wing: America's Hero", .entries = cardsRightWingAmericaSHero},
-    {.name = "Cards: The Legends of Ratface", .entries = cardsTheLegendsOfRatface},
-    {.name = "Cards: Vice City Club de Fútbol", .entries = cardsViceCityClubDeFTbol},
-    {.name = "Cards: Vice City Flamingos", .entries = cardsViceCityFlamingos},
-    {.name = "Cards: Vice City Manatees", .entries = cardsViceCityManatees},
-    {.name = "Cards: Vice City Narcos", .entries = cardsViceCityNarcos},
-    {.name = "Base jumps", .entries = jumps::base},
-    {.name = "Cemeteries", .entries = cemeteries},
+constexpr CatalogGroup cards[] = {
+    {.name = "America's Next Top Hooker Trading Cards", .entries = cardsAmericaSNextTopHookerTradingCards},
+    {.name = "Backyard Wrestling", .entries = cardsBackyardWrestling},
+    {.name = "Delights", .entries = cardsDelights},
+    {.name = "ED Comics Universe", .entries = cardsEdComicsUniverse},
+    {.name = "Jack of Hearts", .entries = cardsJackOfHearts},
+    {.name = "Liberty City Penetrators", .entries = cardsLibertyCityPenetrators},
+    {.name = "Liberty City Swingers", .entries = cardsLibertyCitySwingers},
+    {.name = "Liberty City Wrath", .entries = cardsLibertyCityWrath},
+    {.name = "Los Santos Corkers", .entries = cardsLosSantosCorkers},
+    {.name = "Los Santos Panic", .entries = cardsLosSantosPanic},
+    {.name = "Los Santos Pounders", .entries = cardsLosSantosPounders},
+    {.name = "NINE1NINE", .entries = cardsNine1nine},
+    {.name = "Right Wing: America's Hero", .entries = cardsRightWingAmericaSHero},
+    {.name = "The Legends of Ratface", .entries = cardsTheLegendsOfRatface},
+    {.name = "Vice City Club de Fútbol", .entries = cardsViceCityClubDeFTbol},
+    {.name = "Vice City Flamingos", .entries = cardsViceCityFlamingos},
+    {.name = "Vice City Manatees", .entries = cardsViceCityManatees},
+    {.name = "Vice City Narcos", .entries = cardsViceCityNarcos},
+};
+
+constexpr CatalogGroup things[] = {
     {.name = "Cocaine flamingos", .entries = finds::flamingos},
     {.name = "Discoverables", .entries = discoverables},
     {.name = "Doubloons", .entries = finds::doubloons},
-    {.name = "Knife flights", .entries = jumps::knife},
-    {.name = "Landmarks", .entries = landmarks},
     {.name = "Meteorites", .entries = finds::meteorites},
     {.name = "Oddities", .entries = oddities},
     {.name = "Safes", .entries = finds::safes},
-    {.name = "Shipwrecks", .entries = shipwrecks},
-    {.name = "Statues", .entries = statues},
-    {.name = "Stunt jumps", .entries = jumps::stunt},
     {.name = "Unique weapons", .entries = finds::weapons},
     {.name = "Vehicle Finds", .entries = vehicleFinds},
-    {.name = "Viewpoints", .entries = viewpoints},
 };
+
+constexpr CatalogGroup sights[] = {
+    {.name = "Base jumps", .entries = jumps::base},     {.name = "Cemeteries", .entries = cemeteries},
+    {.name = "Knife flights", .entries = jumps::knife}, {.name = "Landmarks", .entries = landmarks},
+    {.name = "Shipwrecks", .entries = shipwrecks},      {.name = "Statues", .entries = statues},
+    {.name = "Stunt jumps", .entries = jumps::stunt},   {.name = "Viewpoints", .entries = viewpoints},
+};
+
+constexpr FoundList found[] = {
+    {FoundIn::Cards, cardsAmericaSNextTopHookerTradingCards, foundIds::cardsAmericaSNextTopHookerTradingCards},
+    {FoundIn::Cards, cardsBackyardWrestling, foundIds::cardsBackyardWrestling},
+    {FoundIn::Cards, cardsDelights, foundIds::cardsDelights},
+    {FoundIn::Cards, cardsEdComicsUniverse, foundIds::cardsEdComicsUniverse},
+    {FoundIn::Cards, cardsJackOfHearts, foundIds::cardsJackOfHearts},
+    {FoundIn::Cards, cardsLibertyCityPenetrators, foundIds::cardsLibertyCityPenetrators},
+    {FoundIn::Cards, cardsLibertyCitySwingers, foundIds::cardsLibertyCitySwingers},
+    {FoundIn::Cards, cardsLibertyCityWrath, foundIds::cardsLibertyCityWrath},
+    {FoundIn::Cards, cardsLosSantosCorkers, foundIds::cardsLosSantosCorkers},
+    {FoundIn::Cards, cardsLosSantosPanic, foundIds::cardsLosSantosPanic},
+    {FoundIn::Cards, cardsLosSantosPounders, foundIds::cardsLosSantosPounders},
+    {FoundIn::Cards, cardsNine1nine, foundIds::cardsNine1nine},
+    {FoundIn::Cards, cardsRightWingAmericaSHero, foundIds::cardsRightWingAmericaSHero},
+    {FoundIn::Cards, cardsTheLegendsOfRatface, foundIds::cardsTheLegendsOfRatface},
+    {FoundIn::Cards, cardsViceCityClubDeFTbol, foundIds::cardsViceCityClubDeFTbol},
+    {FoundIn::Cards, cardsViceCityFlamingos, foundIds::cardsViceCityFlamingos},
+    {FoundIn::Cards, cardsViceCityManatees, foundIds::cardsViceCityManatees},
+    {FoundIn::Cards, cardsViceCityNarcos, foundIds::cardsViceCityNarcos},
+    {FoundIn::Jumps, jumps::stunt, foundIds::stunt},
+    {FoundIn::Jumps, jumps::knife, foundIds::knife},
+    {FoundIn::Jumps, jumps::base, foundIds::base},
+    {FoundIn::Weapons, finds::weapons, foundIds::weapons},
+};
+
+constexpr bool hasRoomFor(List<const FoundList> lists) {
+    int32_t size = 0;
+    for (const FoundList &list : lists) {
+        size += list.places.size();
+    }
+    return size <= mostFound;
+}
+static_assert(hasRoomFor(found), "make mostFound larger");
+
+constexpr CountedList counted[] = {
+    {.places = finds::flamingos, .kind = 0x66d7b9dd},
+    {.places = finds::doubloons, .kind = 0x2f6d591b},
+};
+static_assert(count(counted) <= mostCounted, "make mostCounted larger");
 
 } // namespace
 
-const List<const CatalogGroup> secretGroups = all;
+const List<const FoundList> foundLists = found;
+const List<const CountedList> countedLists = counted;
+const List<const CatalogGroup> cardGroups = cards;
+const List<const CatalogGroup> collectibleGroups = things;
+const List<const CatalogGroup> sightGroups = sights;
 
 const char *secretNameOf(const CatalogEntry &entry) {
     struct Names {
@@ -805,4 +854,21 @@ const char *secretNameOf(const CatalogEntry &entry) {
         }
     }
     return nullptr;
+}
+
+const char *nameOfSafeAt(const Vec3 &place) {
+    constexpr float reach = 25.0F; /* metres: the list may have another room of the same building */
+    const CatalogEntry *nearest = nullptr;
+    float nearestSquared = reach * reach;
+    for (const CatalogEntry &safe : finds::safes) {
+        if (const float squared = positionOf(safe).distanceSquared(place); squared < nearestSquared) {
+            nearest = &safe;
+            nearestSquared = squared;
+        }
+    }
+    if (!nearest) {
+        return nullptr;
+    }
+    const char *const name = secretNameOf(*nearest);
+    return name ? name : nearest->name;
 }

@@ -50,6 +50,10 @@ class Person : public Entity {
     /* What they wear, piece by piece. */
     [[nodiscard]] Clothes clothes() const { return Clothes(*this); }
 
+    /* All of what they wear as one, to put on again later, or an empty one. Load it if they get other clothes in the
+     * meantime. */
+    [[nodiscard]] Outfit outfit() const;
+
     /* Puts loaded clothes on them. They get another model when the clothes are for that one. */
     void wear(const Outfit &outfit) const;
 

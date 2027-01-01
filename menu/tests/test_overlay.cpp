@@ -2,10 +2,12 @@
 #include "fake_gfx.hpp"
 #include "game.hpp"
 #include "recorded.hpp"
+#include "rows.hpp"
 
 #include "ol/ol.hpp"
 
 #include <bit>
+#include <string>
 
 using namespace ol;
 
@@ -18,10 +20,23 @@ void framesOf(uint64_t microseconds, int32_t count) {
     }
 }
 
+/* How far down the line with this text is, or -1. */
+double heightOf(const char *text) {
+    for (const auto &[number, object] : fakeGfx.objects) {
+        if (object.html.find(text) != std::string::npos) {
+            const auto place = object.numbers.find("y");
+            return place != object.numbers.end() ? place->second : -1.0;
+        }
+    }
+    return -1.0;
+}
+
 } // namespace
 
 TEST(hiddenUnlessEnabled) {
     test::start();
+    test::frame();
+    test::game.clock += 10'000'000; /* the greeting goes */
     framesOf(16'667, 40);
     CHECK_EQUAL(fakeGfx.text, "");
 }
@@ -107,9 +122,9 @@ TEST(showsTheTemperatures) {
     CHECK(test::shows("#5CE07A\">60 \u00b0C</font>"));
     CHECK(test::shows("#B4B4B4\">--</font>"));
     test::openMenu();
-    CHECK(test::choose("Misc Menu"));
-    CHECK(test::choose("Overlay Menu"));
-    CHECK(test::choose("Temperature unit"));
+    CHECK(rows::choose("Screen & sound"));
+    CHECK(rows::choose("Numbers on the screen"));
+    CHECK(rows::choose("Temperature unit"));
     test::game.cpuTemperature = 95;
     test::frames(61);
     CHECK(test::shows("#FF4B4B\">203 \u00b0F</font>"));
@@ -117,27 +132,50 @@ TEST(showsTheTemperatures) {
 
 TEST(showsWhatThePoliceDo) {
     using Level = test::Recorded<natives::wantedLevel>;
-    using Active = test::Recorded<menu::natives::policeActive>;
+    using Case = test::Recorded<menu::natives::policeCaseState>;
     using Hidden = test::Recorded<menu::natives::policeHiddenTime>;
+    enum CaseState : uint8_t { unseen, seen, searching };
     test::start("police_status=1");
     Level::use();
-    Active::use();
+    Case::use();
     Hidden::use();
     Level::result = 0;
-    Active::result = 0;
     Hidden::result = 0;
     test::frame();
     CHECK(test::shows("#5CE07A\">Calm</font>"));
 
-    Active::result = 1; /* before the first star */
-    test::frame();
-    CHECK(test::shows("#FF4B4B\">chasing you</font>"));
     Level::result = 1;
+    Case::result = unseen;
+    test::frame();
+    CHECK(test::shows("#FFC83C\">1 star, on their way</font>"));
+
+    Case::result = seen;
     test::frame();
     CHECK(test::shows("#FF4B4B\">1 star, chasing you</font>"));
 
     Level::result = 3;
+    Case::result = searching;
     Hidden::result = std::bit_cast<uint32_t>(12.7F);
     test::frame();
     CHECK(test::shows("#FFC83C\">3 stars, searching for you, 12 s</font>"));
+}
+
+TEST(theNumbersStandBelowEachOtherWithoutGaps) {
+    test::start("fps=1\npolice_status=1\ncpu_temperature=1\nfan_speed=1");
+    test::Recorded<natives::wantedLevel>::use();
+    test::Recorded<menu::natives::policeCaseState>::use();
+    test::Recorded<menu::natives::policeHiddenTime>::use();
+    test::frames(2);
+    const double rate = heightOf("  FPS");
+    const double police = heightOf("POLICE");
+    const double cpu = heightOf("CPU");
+    const double fan = heightOf("FAN");
+    CHECK(rate > 0.0);
+    CHECK(police > rate);
+    CHECK(cpu > police);
+    CHECK_EQUAL(fan - cpu, cpu - police);
+
+    test::start("cpu_temperature=1");
+    test::frames(2);
+    CHECK_EQUAL(heightOf("CPU"), rate); /* the first line is always at the top */
 }

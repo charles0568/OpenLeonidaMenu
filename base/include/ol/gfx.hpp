@@ -107,11 +107,19 @@ class Object {
     Value value_;
 };
 
+struct GradientColors {
+    uint32_t left;
+    uint32_t right;
+};
+
 /* From one color to another, across a box. */
 class Gradient {
   public:
     bool create();
-    void setColors(const Accent &accent, double alpha = 1.0) const;
+    void setColors(const GradientColors &colors, double alpha = 1.0) const;
+
+    /* One color that becomes more or less transparent on the way. */
+    void setFade(uint32_t color, double left, double right) const;
 
     /* Runs from left to right, turned clockwise by `turn` radians. */
     void place(const Box &box, float turn = 0.0F) const;
@@ -162,6 +170,9 @@ class Shape : public Object {
 
     /* A ">" whose tip is at (x, y), or a "<" when the width and thickness are negative. */
     void drawArrow(float x, float y, float width, float height, float thickness, uint32_t color, double alpha) const;
+
+    /* A check mark that fills a square box. */
+    void drawCheck(const Box &box, float thickness, uint32_t color, double alpha) const;
 
   private:
     void beginGradient(const Gradient &gradient) const;
@@ -216,6 +227,7 @@ class TextShadow {
 
 class Text : public Object {
   public:
+    bool create(const Object &parent);
     bool create(const Object &parent, const TextShadow &shadow);
     void place(const char *html, const Box &box, bool visible = true) const;
 
@@ -289,5 +301,10 @@ class ButtonIcon {
     ButtonPicture picture_ = ButtonPicture::None;
     State state_ = State::New;
 };
+
+/* Shows a drawing of a feature in front of the game's HUD, but behind the menu. Works in `render`; take it out again in
+ * `leaveHud`. */
+[[nodiscard]] bool addBehindMenu(const Object &child);
+void removeBehindMenu(const Object &child);
 
 } // namespace ol::gfx

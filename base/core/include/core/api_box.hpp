@@ -24,7 +24,7 @@ struct ApiBox {
         Add,
         Remove,
     };
-    enum class Value : uint32_t { None, Switch, Number };
+    enum class Value : uint32_t { None, Switch, Number, Color };
 
     struct Request {
         static constexpr int32_t pathSize = 256;
@@ -36,7 +36,8 @@ struct ApiBox {
         Call call;
         Value kind; /* of the value */
         uint32_t hasHeight;
-        double value;
+        uint32_t saysYes; /* to what the row asks */
+        double value;     /* noColor for a color that is none */
         uint64_t picture;
         float x;
         float y;
@@ -68,8 +69,10 @@ struct ApiBox {
     /* --- By the core --- */
     volatile uint32_t isAllowed; /* by the player, to have a server at all */
     volatile uint32_t isInGame;
-    volatile uint32_t answered; /* the number of the request, last */
-    uint32_t status;            /* as in HTTP */
+    volatile uint32_t gameFrames; /* since the menu was loaded */
+    volatile uint32_t menuFrames; /* those of them in which it had its turn */
+    volatile uint32_t answered;   /* the number of the request, last */
+    uint32_t status;              /* as in HTTP */
     uint32_t length;
     char answer[answerSize];
     volatile uint32_t eventsWritten; /* the place is this % eventCount */

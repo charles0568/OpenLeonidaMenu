@@ -1,5 +1,7 @@
 #include "self/dresser.hpp"
 
+#include "self/wardrobe.hpp"
+
 using namespace ol;
 
 Dresser dresser;
@@ -35,7 +37,7 @@ void Dresser::want(const ClothesPiece &piece) {
 void Dresser::undo() {
     static ClothesPiece room[mostClothesOnPerson];
     if (before_.isEmpty() || Player::current() != wornBy_) {
-        showHelp("There is nothing to undo.");
+        showProblem("There is nothing to undo.");
         return;
     }
     for (const ClothesPiece &piece : clothes().pieces(room)) {
@@ -131,7 +133,7 @@ void Dresser::frame() {
     }
     wanted_.clear();
     changes_++;
-    if (!clothes().change({room, added}, {emptied, emptiedCount})) {
-        showHelp("The game did not accept these clothes.");
+    if (!clothes().change({room, added}, {emptied, emptiedCount}, !allowPartialNudity)) {
+        showProblem("The game did not accept these clothes.");
     }
 }

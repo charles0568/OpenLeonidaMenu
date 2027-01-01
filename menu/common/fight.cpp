@@ -68,11 +68,30 @@ bool isFriend(const Person &person) {
 void makeBrave(const Person &person) {
     constexpr uint8_t braveFlags[] = {6, 7, 16, 17, 23, 36, 43, 102};
     constexpr uint8_t carefulFlags[] = {138, 143, 154};
+    constexpr int32_t best = 2;
     constexpr int32_t moveForward = 2;
     setCombatFlags(person, braveFlags, true);
     setCombatFlags(person, carefulFlags, false);
+    menu::natives::pedCombatAbility.call(person, best);
     menu::natives::pedCombatMovement.call(person, moveForward);
     menu::natives::pedIgnoreEvents.call(person, true);
+}
+
+void calmDown(const Entity &entity) {
+    const Person person = entity.asPerson();
+    if (groupOf(person) == PersonGroup::HatesPlayer) {
+        setGroup(person, PersonGroup::None);
+    }
+    menu::natives::pedIgnoreEvents.call(person, false);
+    person.stop();
+}
+
+bool fightsPlayer(const Person &person) {
+    return menu::natives::pedInCombat.call<bool>(person, Player::current());
+}
+
+bool isAgainstPlayer(const Person &person) {
+    return isEnemy(person) || fightsPlayer(person);
 }
 
 void killEntity(const Entity &entity) {

@@ -2,6 +2,15 @@
 
 namespace ol {
 
+namespace {
+
+/* Every byte of a letter in UTF-8 but the first one. */
+constexpr bool isInsideLetter(char byte) {
+    return (static_cast<uint8_t>(byte) & 0xC0U) == 0x80U;
+}
+
+} // namespace
+
 size_t textLength(const char *text) {
     size_t length = 0;
     while (text[length]) {
@@ -29,6 +38,58 @@ bool sameBytes(const void *a, const void *b, size_t size) {
     return true;
 }
 
+bool hasAsianLetters(const char *text) {
+    for (; *text; text++) {
+        if (isWideLetter(text)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int32_t letterSize(const char *text) {
+    constexpr int32_t most = 4;
+    int32_t size = *text != '\0' ? 1 : 0;
+    while (size > 0 && size < most && isInsideLetter(text[size])) {
+        size++;
+    }
+    return size;
+}
+
+bool isWideLetter(const char *text) {
+    constexpr uint8_t firstByte = 0xE3; /* in UTF-8, the first one of Japanese; Chinese and Korean come after it */
+    return static_cast<uint8_t>(*text) >= firstByte;
+}
+
+namespace {
+
+/* Whether a text starts with one of these letters. */
+bool startsWithOneOf(const char *text, const char *letters) {
+    const int32_t length = letterSize(text);
+    for (; *letters != '\0'; letters += letterSize(letters)) {
+        if (letterSize(letters) == length && sameBytes(text, letters, static_cast<size_t>(length))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+bool canBreakAt(const char *text, size_t place) {
+    constexpr char closing[] = "，。、！？：；）」』”’》％…ー,.!?:;)%";
+    constexpr char opening[] = "（「『“‘《(";
+    if (text[place] == ' ') {
+        return true;
+    }
+    size_t before = place - 1;
+    while (before > 0 && isInsideLetter(text[before])) {
+        before--;
+    }
+    return text[before] != ' ' && (isWideLetter(&text[before]) || isWideLetter(&text[place])) &&
+           !startsWithOneOf(&text[place], closing) && !startsWithOneOf(&text[before], opening);
+}
+
 char nextPlainLetter(const char *&text) {
     constexpr uint8_t accentedLetters = 0xC3; /* the first byte of those in European languages */
     constexpr char withoutAccents[] = "aaaaaaaceeeeiiiidnooooo ouuuuyty";
@@ -40,8 +101,6 @@ char nextPlainLetter(const char *&text) {
 }
 
 void copyText(char *out, size_t size, const char *text, size_t length) {
-    /* The first byte of a letter in UTF-8 is none of these. */
-    const auto isInsideLetter = [](char byte) { return (static_cast<uint8_t>(byte) & 0xC0U) == 0x80U; };
     size_t end = length;
     if (end >= size) {
         end = size - 1;
@@ -70,10 +129,23 @@ TextWriter &TextWriter::append(char character) {
 }
 
 TextWriter &TextWriter::append(const char *text) {
-    while (*text) {
-        append(*text++);
+    while (*text != '\0') {
+        text = appendLetter(text);
     }
     return *this;
+}
+
+/* A letter that does not fit any more is left out as a whole, and so is all that follows. */
+const char *TextWriter::appendLetter(const char *text) {
+    const int32_t size = letterSize(text);
+    if (length_ + static_cast<size_t>(size) >= capacity_) {
+        capacity_ = length_ + 1;
+        return text + size;
+    }
+    for (int32_t i = 0; i < size; i++) {
+        append(text[i]);
+    }
+    return text + size;
 }
 
 TextWriter &TextWriter::append(HexColor color) {
@@ -214,6 +286,25 @@ bool parseFloat(const char *text, size_t length, float &out) {
         return false;
     }
     out = static_cast<float>(negative ? -value : value);
+    return true;
+}
+
+bool parseColor(const char *text, size_t length, uint32_t &out) {
+    constexpr size_t whole = 7;
+    if (length != whole || text[0] != '#') {
+        return false;
+    }
+    uint32_t color = 0;
+    for (size_t i = 1; i < length; i++) {
+        const char digit = text[i];
+        const bool isLetter = (digit >= 'A' && digit <= 'F') || (digit >= 'a' && digit <= 'f');
+        if (!isLetter && !isDigit(digit)) {
+            return false;
+        }
+        const uint32_t value = static_cast<uint8_t>(digit) & 0xFU; /* a letter has 1 to 6 there */
+        color = (color << 4U) | (isLetter ? value + 9 : value);
+    }
+    out = color;
     return true;
 }
 

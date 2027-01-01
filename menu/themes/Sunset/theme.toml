@@ -1,0 +1,48 @@
+# Sunset: a low header, and one calm surface inside a thin border.
+# What is not here is as in Dusk Compact, which shows everything that a theme can say.
+
+[colors]
+dark = "#23122B"
+bar = "#23122B"
+bar_text = "#F3E6EC"
+light = "#FFF8F2"
+soft = "#FFE3D6"
+icons = "#FF9E8C"
+headings = "#FF8F86"
+heading_lines = "#8E4A5C"
+accent = "#FF8F86"
+accent_text = "#101010"
+quiet = "#A894AC"
+faint = "#726078"
+track = "#48364F"
+
+highlight = "#FF8F86"
+highlight_text = "#2A0F1C"
+highlight_soft = "#7A1830"
+highlight_accent = "#9E2440"
+highlight_quiet = "#743B41"
+highlight_faint = "#AB5C5C"
+highlight_track = "#D87772"
+
+[fonts]
+titles = "condensed"
+texts = "condensed"
+
+[header]
+align = "left"
+
+[menu.border]
+show = true
+color = "#E8685F"
+
+[menu.lines]
+color = "#E8685F"
+
+[row.selected]
+background = ["#FFB59C", "highlight"]
+
+[message]
+background = "icons"
+
+[wheel.selected]
+background = ["#FFB59C", "highlight"]

@@ -4,22 +4,26 @@
 
 #include <dlfcn.h>
 #include <sys/stat.h>
+#include <sys/thr.h>
 #include <unistd.h>
 
 #include <ps5/kernel.h>
 
+#include "built_in_languages.hpp"
 #include "ol_build.hpp"
 #include "ol_loader/code_hooks.hpp"
 #include "ol_loader/external_input.hpp"
 #include "ol_loader/files.hpp"
 #include "ol_loader/handover.hpp"
 #include "ol_loader/inject.hpp"
+#include "ol_loader/languages.hpp"
 #include "ol_loader/loader_lock.hpp"
 #include "ol_loader/log.hpp"
 #include "ol_loader/menu_api.hpp"
 #include "ol_loader/music_player.hpp"
 #include "ol_loader/remote.hpp"
 #include "ol_loader/themes.hpp"
+#include "ol_loader/update.hpp"
 #include "ol_loader/verify.hpp"
 #include "ol_loader/wait.hpp"
 #include "ol_version.hpp"
@@ -150,6 +154,10 @@ const char *explain(LoaderLock::Turn turn) {
         return "The menu in the game cannot be replaced now. Go back to the game, then send the menu again.";
     case Turn::CodeChanged:
         return "Another tool stands in the way of replacing the menu. Restart the game, then send the menu again.";
+    case Turn::NoRoom:
+        return "There is no room for one more menu, so this one stays. Restart the game to load the new one.";
+    case Turn::Overtaken:
+        return "A newer one waits.";
     case Turn::Starting:
     case Turn::Free:
     case Turn::MadeRoom:
@@ -158,14 +166,22 @@ const char *explain(LoaderLock::Turn turn) {
     return "Already running.";
 }
 
+/* A game that is not ready to be looked at has time until it is. */
+bool hasRoomInGame() {
+    const GameCheck check = checkGame();
+    return check.state != GameState::Ready || hasRoomForCore(check.game);
+}
+
 /* Until story mode is up, also when the game closes on the way there and starts again. */
-std::optional<Game> waitForStory() {
-    while (std::optional<Game> game = waitForGame()) {
-        switch (waitForStoryMode(*game)) {
+std::optional<Game> waitForStory(const LoaderLock &lock) {
+    while (std::optional<Game> game = waitForGame(lock)) {
+        switch (waitForStoryMode(*game, lock)) {
         case StoryWait::Ready:
             return game;
         case StoryWait::GameClosed:
             break;
+        case StoryWait::Replaced:
+            return std::nullopt;
         case StoryWait::TimedOut:
             notify("Story mode did not start. Send the menu again.");
             return std::nullopt;
@@ -209,15 +225,20 @@ std::optional<Injected> inject(Game &game, LoaderLock &lock) {
 enum class End : uint8_t { GameClosed, Replaced };
 
 /* Works for the menu until one of them happens. */
-End serve(const Game &game, const Injected &menu, LoaderLock &lock) {
+End serve(const Game &game, const Injected &menu, LoaderLock &lock, UpdateCheck &updateCheck) {
     const Process &process = game.process;
     const uint64_t shared = menu.core.shared;
     CoreMailbox mailbox(process, shared);
     const CodeHooks codeHooks(process, shared + offsetof(SharedBlock, codeHooks), menu.core.codeHooks);
     MusicPlayer music(process, shared + offsetof(SharedBlock, music), files::music);
     ThemePictures themes(process, shared + offsetof(SharedBlock, themes), files::themes);
+    LanguageTexts languages(process, shared + offsetof(SharedBlock, languages), files::languages, builtInLanguages);
     MenuApi api(process, shared + offsetof(SharedBlock, api));
+#if OL_TRACE >= 1
+    api.passTraceFrom(shared + offsetof(SharedBlock, trace));
+#endif
     ExternalInput input(process, shared + offsetof(SharedBlock, externalPad));
+    Updates updates(process, shared + offsetof(SharedBlock, update), updateCheck, version::menu);
     Handover handover(lock, process, shared + offsetof(SharedBlock, leave), menu.hooks, codeHooks);
     constexpr uint32_t stepsBetweenPolls = 5;
     bool hasController = true;
@@ -227,6 +248,8 @@ End serve(const Game &game, const Injected &menu, LoaderLock &lock) {
             mailbox.poll();
             codeHooks.poll();
             themes.poll();
+            updates.poll();
+            languages.poll();
             if (hasController && !isPadHookInPlace(game, menu.core)) {
                 hasController = false;
                 log("hooks: another tool now reads the controller before the menu");
@@ -246,20 +269,13 @@ End serve(const Game &game, const Injected &menu, LoaderLock &lock) {
     return End::GameClosed;
 }
 
-/* A thread of the game may still be in the core, so its memory stays. This process has a part in it, and stays too. */
-void waitForEnd(const Process &process) {
-    while (!process.isGone()) {
-        sleep(1);
-    }
-}
-
-} // namespace
-
-int main() {
+int run(UpdateCheck &updateCheck) {
     using Turn = LoaderLock::Turn;
+    constexpr long wholeProcess = -1;
+    const int nameError = thr_set_name(wholeProcess, version::processName);
     mkdir(files::folder, 0777);
     LoaderLock lock(files::lock);
-    const Turn turn = lock.waitForTurn();
+    const Turn turn = lock.waitForTurn({}, hasRoomInGame);
     const bool isMyTurn = turn == Turn::Free || turn == Turn::MadeRoom;
     /* Otherwise the log is still in use by the other loader. */
     if (isMyTurn) {
@@ -269,14 +285,19 @@ int main() {
         Hex{kernel_get_fw_version()});
     if (!isMyTurn) {
         log("another loader is already running; exiting: ", explain(turn));
-        notify(explain(turn));
+        if (turn != Turn::Overtaken) {
+            notify(explain(turn));
+        }
         return 0;
+    }
+    if (nameError != 0) {
+        log("process: could not be named ", version::processName, ", error ", nameError);
     }
     if (turn == Turn::MadeRoom) {
         log("lock: the loader before this one made room");
     }
 
-    std::optional<Game> game = waitForStory();
+    std::optional<Game> game = waitForStory(lock);
     if (!game) {
         return 0;
     }
@@ -299,12 +320,19 @@ int main() {
                                       : "The menu could not be loaded. See loader.log.");
         return 1;
     }
-    if (serve(*game, *menu, lock) == End::Replaced) {
+    if (serve(*game, *menu, lock, updateCheck) == End::Replaced) {
         log("handover: done, the memory of this menu stays until the game closes");
         lock.makeRoom(); /* the log is the next loader's from here on */
-        waitForEnd(game->process);
         return 0;
     }
     log("game exited");
     return 0;
+}
+
+} // namespace
+
+int main() {
+    /* Ends last: it may have to wait for its thread, while the next loader already has the lock. */
+    UpdateCheck updateCheck(version::updateUrl);
+    return run(updateCheck);
 }

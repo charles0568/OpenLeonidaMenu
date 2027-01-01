@@ -92,38 +92,18 @@ TEST(aHookThatFailsTakesTheOthersWithIt) {
     }
 }
 
-TEST(readableCodeGivesTheFramesByItsCalls) {
+TEST(hooksTheSameInAReadableGame) {
     const ReadableGame readable;
     const LoadedCore core = readable.core();
     CHECK(installHooks(readable.game(), core));
-    for (const AddressId call : calls) {
-        CHECK(!isCall(readable.codeAt(call), readable.game().address(call),
-                      readable.game().address(addresses::lockAcquire)));
-    }
-    CHECK_EQUAL(readable.get(addresses::scriptSlot), readable.game().address(addresses::scriptRoutine));
-}
-
-TEST(theScriptsGiveTheFramesWhenACallWasChanged) {
-    for (const AddressId changed : calls) {
-        const ReadableGame readable;
-        const uint64_t address = readable.game().address(changed);
-        readable.putCode(changed, encodeJump(address, readable.game().address(addresses::codeEnd) + 0x1000));
-        std::array<CallCode, calls.size()> before = {};
-        std::ranges::transform(calls, before.begin(), [&](AddressId call) { return readable.codeAt(call); });
-
-        const LoadedCore core = readable.core();
-        CHECK(installHooks(readable.game(), core));
-        for (size_t i = 0; i < calls.size(); i++) {
-            CHECK(readable.codeAt(calls[i]) == before[i]); /* left as they were */
-        }
-        const uint64_t scripts = readable.get(addresses::scriptSlot);
-        CHECK(scripts >= core.trampolines && scripts < core.trampolines + LoadedCore::trampolinesSize);
+    for (const AddressId slot : slots) {
+        CHECK(readable.get(slot) >= core.trampolines);
+        CHECK(readable.get(slot) < core.trampolines + LoadedCore::trampolinesSize);
     }
 }
 
-TEST(noFramesWhenTheScriptsAreUnknownToo) {
+TEST(noHooksWhenTheScriptsAreUnknown) {
     const ReadableGame readable;
-    readable.putCode(addresses::frameHook, {});
     readable.put(addresses::scriptSlot, readable.game().address(addresses::imageRoutine));
     CHECK(!installHooks(readable.game(), readable.core()));
     CHECK_EQUAL(readable.get(addresses::imageSlot), readable.game().address(addresses::imageRoutine));

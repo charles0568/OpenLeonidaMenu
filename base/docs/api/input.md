@@ -19,14 +19,30 @@ const Feature jumpFeature = {.frame = jumpAhead};
 -128 to 127, and up and left are negative.
 
 While the menu is open, the game does not see the D-pad, Cross and Circle, nor R3 when that searches, nor Square on a
-row that it can reset, nor Triangle in a menu where rows can be [added to something](shortcuts.md). Your features do not see them
-either. The game keeps the sticks and all other buttons.
+row that it can reset, nor Triangle in a menu where rows can be [added to something](shortcuts.md), nor L3 on
+a row that a search found or on quick access. Your features do not see them either. The game keeps the sticks and all other buttons, but not the
+left stick, L1, R1, Square and Triangle while the player [picks a color](pages.md#a-color-of-the-players-own).
 
 `hideWhileHeld(buttons::r3, buttons::padUp)` keeps a button of your own from the game while another one is held.
 `hideButtons(buttons::l1 | buttons::r1)` keeps buttons from the game in this frame, such as while they fly something.
+A button that was hidden stays hidden until the player lets go of it; `returnButtons(buttons::l1)` gives it to the game
+before that, such as when only a short press is yours.
 `slowRightStick(0.5F)` lets the game see the right stick moved half as far in this frame, such as near something that
 the player wants to look at. Small movements stay as they are. `pretendRightStick({.x = 60})` lets the game see the
 stick there in this frame, wherever the player holds it.
+
+`takeController()` gives you the whole controller for this frame, such as for a camera that flies while the player stays
+where they are. The game sees nobody touch it, except for the Options button and `pretendRightStick`, and `padInput()` is
+empty for your other features. It returns what is really held:
+
+```cpp
+void drift() {
+    static Vec3 place = cameraPosition();
+    const Input &input = takeController();
+    place.x += static_cast<float>(input.leftStick.x) * 0.1F * frameSeconds();
+    natives::sceneFocus.call(place, Vec3{});
+}
+```
 
 ## Typing a text
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/station_box.hpp"
 #include "ol/types.hpp"
 
 namespace ol {
@@ -22,11 +23,19 @@ struct MusicBox {
 
     enum class SongState : uint32_t { Playing, Ended, Failed };
 
+    /* What a file says about itself, or empty. */
+    struct Tags {
+        char title[nameSize];
+        char artist[nameSize];
+    };
+
     /* What the core wants and how far it is. The loader reads all of it at once. */
     struct Wanted {
         uint32_t song;       /* the place of a song + 1, or 0 for silence, and above it a number that changes */
-        uint32_t list;       /* changes when the folder should be read again */
+        uint32_t list;       /* changes when the songs of the station should be read again */
         uint32_t framesRead; /* goes on rising, also with the next song */
+        uint32_t stations;   /* changes, before `list`, when the stations should be read again too */
+        uint32_t station;    /* the place of the one that the songs are of. It changes before `list` too */
     };
 
     /* What the loader did about it. The song is the one that was asked for, so an old answer can be told from a new. */
@@ -41,9 +50,11 @@ struct MusicBox {
     Answer answer;
     uint32_t framesWritten;
     uint32_t songCount;
-    uint32_t list; /* the last reading of the folder that is done */
-    char names[mostSongs][nameSize];
+    uint32_t list;                   /* the last reading of the songs that is done */
+    char names[mostSongs][nameSize]; /* of the files, without their endings */
+    Tags tags[mostSongs];
     SoundFrame ring[ringSize];
+    StationBox stations;
 };
 
 } // namespace ol

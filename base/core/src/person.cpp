@@ -1,6 +1,8 @@
 #include "ol/person.hpp"
+#include "ol/feedback.hpp"
 
 #include "core/outfit_keeper.hpp"
+#include "core/person_look.hpp"
 #include "ol/game.hpp"
 #include "ol/memory.hpp"
 #include "ol/player.hpp"
@@ -70,6 +72,23 @@ void Person::revive() const {
     stop();
 }
 
+Outfit Person::outfit() const {
+    const uintptr_t look = detail::lookOf(*this);
+    if (look == 0 || memory::read<uint32_t>(look + offsetof(detail::Look, outfitCount)) == 0) {
+        return {};
+    }
+    const uintptr_t outfits = memory::readPointer(look + offsetof(detail::Look, outfits));
+    const uintptr_t worn = outfits ? memory::readPointer(outfits) : 0;
+    if (worn == 0) {
+        return {};
+    }
+    const Outfit outfit = {
+        .id = memory::read<uint64_t>(worn + offsetof(detail::WornOutfit, id)),
+        .variant = memory::read<uint32_t>(worn + offsetof(detail::WornOutfit, variant)),
+    };
+    return outfit && outfit.isLoaded() ? outfit : Outfit();
+}
+
 void Person::wear(const Outfit &outfit) const {
     natives::pedWear.call(handle(), outfit.id, outfit.variant, 0);
     releaseOutfitOf(*this);
@@ -110,7 +129,7 @@ void Person::stop() const {
 void Person::followPlayer() const {
     const ScriptScope script; /* without one this crashes */
     if (!script) {
-        showHelp("The game is not ready for that. Try again in a moment.");
+        showProblem("The game is not ready for that. Try again in a moment.");
         return;
     }
     const auto crew = natives::playerCrew.call<Handle>(Player::current());

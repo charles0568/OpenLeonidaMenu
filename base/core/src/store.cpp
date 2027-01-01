@@ -136,28 +136,8 @@ void checkKeys() {
 
 constexpr char noColorText[] = "none";
 
-/* Only #RRGGBB and the text for no color. */
-bool readColor(const Span &text, uint32_t &out) {
-    constexpr size_t length = 7;
-    if (text.length + 1 == sizeof noColorText && sameBytes(text.text, noColorText, text.length)) {
-        out = noColor;
-        return true;
-    }
-    if (text.length != length || text.text[0] != '#') {
-        return false;
-    }
-    uint32_t color = 0;
-    for (size_t i = 1; i < length; i++) {
-        const char digit = text.text[i];
-        const bool isLetter = (digit >= 'A' && digit <= 'F') || (digit >= 'a' && digit <= 'f');
-        if (!isLetter && (digit < '0' || digit > '9')) {
-            return false;
-        }
-        const uint32_t value = static_cast<uint8_t>(digit) & 0xFU; /* a letter has 1 to 6 there */
-        color = (color << 4U) | (isLetter ? value + 9 : value);
-    }
-    out = color;
-    return true;
+bool isNoColor(const Span &text) {
+    return text.length + 1 == sizeof noColorText && sameBytes(text.text, noColorText, text.length);
 }
 
 /* Numbers are written as 6 of these characters each, without anything in between. */
@@ -238,7 +218,7 @@ bool Setting::isNormal() const {
     case Kind::NamedChoice:
         return *named_.index == 0;
     case Kind::Color:
-        return *color_ == noColor;
+        return *color_ == initialColor();
     case Kind::Numbers:
         for (int32_t i = 0; i < numbers_.size; i++) {
             if (numbers_.first[i] != 0) {
@@ -270,7 +250,7 @@ void Setting::reset() const {
         *named_.index = 0;
         break;
     case Kind::Color:
-        *color_ = noColor;
+        *color_ = initialColor();
         break;
     case Kind::Numbers:
         readNumbers({.text = "", .length = 0}, {numbers_.first, numbers_.size});
@@ -335,7 +315,11 @@ void Setting::read(const char *text, size_t length) const {
         return;
     }
     if (kind_ == Kind::Color) {
-        readColor({.text = text, .length = length}, *color_);
+        if (canBeNoColor() && isNoColor({.text = text, .length = length})) {
+            *color_ = noColor;
+        } else {
+            parseColor(text, length, *color_);
+        }
         return;
     }
     if (kind_ == Kind::Decimal) {
@@ -378,8 +362,37 @@ const Setting *settingFor(const Item &item) {
         return settingFor(item.decimal().value);
     case ItemKind::Choice:
         return settingFor(item.choice().index);
+    case ItemKind::Color:
+        return settingFor(&item.pickedColor());
     default:
         return nullptr;
+    }
+}
+
+bool canReset(const Item &item) {
+    if (item.kind() != ItemKind::ToggleGroup) {
+        return settingFor(item);
+    }
+    // NOLINTNEXTLINE(readability-use-anyofallof): there is no standard library here
+    for (const bool *each : item.switches()) {
+        if (settingFor(each)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void resetItem(const Item &item) {
+    if (const Setting *const setting = settingFor(item)) {
+        setting->reset();
+    }
+    if (item.kind() != ItemKind::ToggleGroup) {
+        return;
+    }
+    for (const bool *each : item.switches()) {
+        if (const Setting *const setting = settingFor(each)) {
+            setting->reset();
+        }
     }
 }
 

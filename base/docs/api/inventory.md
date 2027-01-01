@@ -75,6 +75,8 @@ the frames that follow, until it returns true.
 `nameOf(part)` is its name, and `colorOf(part)` the color that the game's own shops show for a finish, the metal, the
 polymer or the wood. It is `noColor` for other parts, and for a camo or a finish with two colors.
 
+`roundsIn(part)` is how many rounds a magazine holds, and 0 for other parts.
+
 ## Special weapons
 
 A `WeaponVariant` is a weapon with a fixed look, such as the gun of a character. `weaponVariants(room)` gives all of

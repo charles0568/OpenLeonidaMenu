@@ -1,0 +1,295 @@
+# Dusk Compact: violet evening over the water, with a low header and narrow letters.
+#
+# HOW TO READ THIS
+#   Every [section] is one thing that you see in the menu.
+#   [something.selected] is the same thing on the highlighted row.
+#
+# A COLOUR is "#F58A6C", or one of the names from [colors], such as "accent".
+# A BACKGROUND can also have two of them, for a gradient:
+#   background = ["accent", "dark"]
+#   gradient = "right"          # left to right, or "down" for top to bottom
+#
+# In your own theme, leave out what you like. It then looks as it does here, but with your [colors] and [fonts].
+# So a theme with nothing but [colors] is complete already.
+
+
+[colors]
+dark = "#180D1C"                # behind the rows
+bar = "#3A1B3E"                 # behind the title and the button hints
+bar_text = "#EBDCE4"            # the button hints
+light = "#FFF5EE"               # texts
+soft = "#FFCDB8"                # values and arrows
+icons = "#FFB59E"
+headings = "#F2B3A4"
+heading_lines = "#8A4660"
+accent = "#F58A6C"              # switches, sliders and messages
+accent_text = "#101010"
+quiet = "#B99FB2"               # what is off or cannot be used
+faint = "#786476"               # the edge of a switch that is off
+track = "#453546"               # the empty part of a slider
+
+highlight = "#FFEFE2"           # the same for the highlighted row
+highlight_text = "#2A1024"
+highlight_soft = "#A5331F"
+highlight_accent = "#C2452F"
+highlight_quiet = "#745E66"
+highlight_faint = "#AB9897"
+highlight_track = "#D8C6BF"
+
+[fonts]                         # condensed, sans, regular, book, machine, headline or handwriting
+titles = "condensed"
+texts = "condensed"
+
+
+# ================================================================ THE MENU
+
+[menu]
+background = "dark"             # or a gradient: ["#2A1030", "#180D1C"]
+gradient = "down"
+opacity = 94                    # 0 = see-through, 100 = solid
+game_brightness = 45            # 0 to 100, of the blurred game behind it
+corner_radius = 16              # 0 = sharp corners, 40 = very round
+
+[menu.border]                   # the edge around the menu
+show = false
+color = "accent"
+width = 2                       # 1 to 8
+
+[menu.lines]                    # under the header and above the button hints
+show = false
+color = "accent"
+width = 2                       # 1 to 8
+
+
+# ================================================================ THE TOP
+
+[header]                        # the picture, header.png
+height = 95                     # 70 to 300: 95 for 806 x 109 pixels, 190 for 806 x 218
+align = "center"                # the part that stays where there is less room: left, center or right
+
+[title]                         # the bar with the name of the page
+background = "bar"
+opacity = 100
+text = "light"
+counter = "light"               # "1 / 14" at its right end
+previous_page = "quiet"         # "World" in "World > Weather"
+font = "titles"                 # one of your names from [fonts], or a font
+bold = false                    # only sans and regular have bold letters in the game
+text_size = 34                  # 20 to 44
+
+
+# ================================================================ THE ROWS
+
+[row]                           # all but the highlighted one
+height = 56                     # 44 to 80
+font = "texts"
+bold = false
+text_size = 34                  # 20 to 44
+text = "light"
+value = "soft"                  # what stands at the right end
+counter = "quiet"               # "1 / 7" beside it
+arrow = "soft"
+icon = "icons"
+changed_dot = "accent"          # beside a setting that was changed, and on a row that leads to something new
+disabled = "quiet"              # a row that cannot be used now
+sample_border = "quiet"         # around a small sample of a colour, such as for paint
+
+[row.selected]                  # the highlighted row
+background = "highlight"
+gradient = "right"
+opacity = 100
+corner_radius = 8               # 0 = sharp corners, 40 = a pill
+margin = 7                      # 0 to 20, the space at both sides
+text = "highlight_text"
+value = "highlight_soft"
+counter = "highlight_quiet"
+arrow = "highlight_soft"
+icon = "highlight_text"
+changed_dot = "highlight_accent"
+disabled = "highlight_quiet"
+sample_border = "highlight_quiet"
+
+[row.selected.edge]             # a short bar at its left end
+show = false
+color = "highlight_accent"
+width = 8                       # 1 to 20
+
+[heading]                       # the names between groups of rows
+text = "headings"
+font = "texts"
+bold = false
+text_size = 32                  # 20 to 44
+
+[heading.lines]                 # at both sides of the name
+show = true
+color = "heading_lines"
+width = 3                       # 1 to 8
+
+
+# ================================================================ AFTER A PRESS
+
+[feedback]
+circle = "soft"                 # turns while something loads
+checkmark = "soft"              # when it is done
+
+[feedback.selected]
+circle = "highlight_soft"
+checkmark = "highlight_soft"
+flash = "highlight_accent"      # the row lights up
+flash_strength = 45             # 0 = not at all, 100 = strong
+
+
+# ================================================================ SWITCHES AND SLIDERS
+
+[switch]
+corner_radius = 12              # 0 = square, 12 = round
+
+[switch.on]
+background = "accent"
+border = "accent"
+knob = "dark"                   # the part that moves
+
+[switch.off]
+background = "dark"
+border = "faint"
+knob = "quiet"
+
+[switch.on.selected]
+background = "highlight_accent"
+border = "highlight_accent"
+knob = "highlight"
+
+[switch.off.selected]
+background = "highlight"
+border = "highlight_faint"
+knob = "highlight_quiet"
+
+[slider]
+corner_radius = 12              # 0 = square, 12 = round
+knob_width = 22                 # 4 = a thin line, 22 = a circle, up to 30
+filled = "accent"               # left of the knob
+empty = "track"                 # right of it
+knob = "light"
+
+[slider.selected]
+filled = "highlight_accent"
+empty = "highlight_track"
+knob = "highlight_text"
+
+[scrollbar]
+bar = "accent"
+background = "dark"
+opacity = 75
+corner_radius = 5               # 0 = square, 5 = round
+
+
+# ================================================================ UNDER THE MENU
+
+[button_hints]                  # what the buttons do
+background = "bar"
+opacity = 100
+text = "bar_text"
+font = "texts"
+bold = false
+text_size = 28                  # 20 to 44
+
+[explanation]                   # the box that explains the row
+background = "dark"
+opacity = 95
+text = "light"
+font = "texts"
+bold = false
+text_size = 28                  # 20 to 44
+
+[message]                       # what the menu tells you
+background = "accent"
+opacity = 97
+text = "accent_text"
+font = "texts"
+bold = false
+text_size = 36                  # 20 to 44
+
+[message.problem]               # the same when something did not work
+background = "#C8281E"
+opacity = 97
+text = "#FFFFFF"
+
+
+# ================================================================ OTHER WINDOWS
+
+[card]                          # the picture beside the menu, for vehicles and weapons
+background = "dark"
+opacity = 85
+
+[card.title]                    # the bars above and below it
+background = "bar"
+opacity = 100
+text = "light"
+font = "titles"
+bold = false
+text_size = 34                  # 20 to 44
+
+[card.bars]                     # how fast a vehicle is and the like, below the picture
+text = "light"
+value = "soft"
+font = "texts"
+bold = false
+text_size = 28                  # 20 to 44
+filled = "accent"
+empty = "track"
+corner_radius = 4               # 0 = square, 4 = round
+
+[color_picker]                  # where you pick a colour; behind it is the background of [menu]
+marker = "#FFFFFF"              # the ring on the colour that you have now
+marker_edge = "#101010"         # on both sides of it, to see it on any colour
+border = "quiet"                # around the colours
+text = "light"                  # "Before" and "Now"
+value = "soft"                  # "#1E5BFF"
+font = "texts"
+bold = false
+text_size = 28                  # 20 to 44
+corner_radius = 8               # 0 = square, 16 = round
+
+[wheel]                         # the quick wheel
+background = "dark"
+opacity = 90
+text = "light"
+state = "soft"                  # "On" below the name
+disabled = "quiet"
+icon = "icons"
+switched_on = "accent"          # the edge around a switch that is on
+font = "texts"
+bold = false
+text_size = 44                  # 30 to 60
+
+[wheel.selected]                # the part that you point at
+background = "highlight"
+gradient = "right"
+opacity = 96
+text = "highlight_text"
+state = "highlight_soft"
+disabled = "highlight_quiet"
+icon = "highlight_text"
+
+[wheel.middle]                  # the disc that tells more about it
+background = "dark"
+opacity = 94
+text = "soft"
+page = "quiet"                  # which page of the wheel
+font = "texts"
+bold = false
+text_size = 34                  # 20 to 44
+
+[wheel.title]                   # the name in the disc
+text = "light"
+font = "titles"
+bold = false
+text_size = 56                  # 40 to 72
+
+
+# ================================================================ NOT IN A THEME
+#
+# The pictures of the buttons, which come from the game
+# Icons that have a colour of their own
+# Meters on the screen, such as FPS and hunger: green is good and red is bad
+# The place and the size of the menu, which everybody sets in Settings > Layout

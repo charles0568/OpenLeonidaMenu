@@ -14,6 +14,7 @@ const Page &search(const Page &page, const char *text);
 bool isSearchPage(const Page &page);
 PageRow openFound(const Item &item);
 RowPath pathOfFound(const Item &item);
+bool canBeLocated(const Item &item); /* or else it has no such path */
 
 /* The last text that was searched for. */
 const char *lastSearch();

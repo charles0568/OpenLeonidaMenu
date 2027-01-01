@@ -110,6 +110,22 @@ TEST(leavesNothingInTheHud) {
     test::useShortcuts(false);
 }
 
+TEST(leavesInTheMiddleOfAMovement) {
+    start();
+    test::openMenu();
+    test::select("Pictures");
+    test::frames(5);
+    test::frame(buttons::cross);
+    CHECK(test::shows(">Car A<"));
+    box().isAsked = 1;
+    test::frame();
+    CHECK(!test::shows(">Car A<")); /* without fading */
+    leave();
+    CHECK(box().stage == Stage::Gone);
+    CHECK_EQUAL(objectsInHud(), 0);
+    CHECK_EQUAL(test::game.blurRequests, 0);
+}
+
 TEST(theMenuClosesAndSavesBeforeItStops) {
     test::usePlainSwitch(true);
     start("plain=1");

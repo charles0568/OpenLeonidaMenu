@@ -21,7 +21,8 @@ const Page dayPage = {.title = "My day", .items = items};
 
 - [Pages](api/pages.md): rows, switches, choices, lists and pictures
 - [Features and settings](api/features.md): what happens outside the pages, and what is remembered
-- [The screen](api/screen.md): messages, text on the screen, the look of the menu
+- [The screen](api/screen.md): messages, questions, text on the screen, the look of the menu
+- [Texts in other languages](api/languages.md): names, sentences with parts, and the language files
 - [Themes of the players](THEMES.md): their own colours and pictures, from files on the console
 - [The controller and the keyboard](api/input.md)
 - [Rows at hand](api/shortcuts.md): quick access, hotkeys and pinned rows
@@ -39,7 +40,7 @@ const Page dayPage = {.title = "My day", .items = items};
 - [The camera and rays](api/camera.md): what the player looks at
 - [Particles](api/particles.md): sparks, smoke and fire
 - [Hooks in the game's code](api/code-hooks.md): a routine of yours at any place in it
-- [Music](api/music.md): songs from files, on a radio station
+- [Music](api/music.md): songs from files, on radio stations. [Your own music](MUSIC.md) tells players how to add them
 
 ## Who and what is in it
 

@@ -1,6 +1,7 @@
 #include "check.hpp"
 #include "fake_street.hpp"
 #include "fake_wardrobe.hpp"
+#include "rows.hpp"
 
 #include "common/people.hpp"
 #include "common/topple.hpp"
@@ -80,8 +81,8 @@ template <typename Fill> void openPage(Fill fill) {
     test::putRest(needs<nearbyNeeds, natives::entityKeep, Person::healthNeeds, Topple::needs, natives::pedWalkTo>);
     fill();
     test::openMenu();
-    CHECK(test::choose("Self Menu"));
-    CHECK(test::choose("Possess and clone"));
+    CHECK(rows::choose("Player"));
+    CHECK(rows::choose("Be somebody else"));
 }
 
 void pull(int32_t frames) {
@@ -103,14 +104,14 @@ TEST(becomesTheNearestAnimal) {
         setSpecies(0, human);
         setSpecies(1, deer);
     });
-    CHECK(test::choose("Become the nearest animal"));
+    CHECK(rows::choose("Possess the nearest animal"));
     CHECK_EQUAL(Become::count, 1);
     CHECK_EQUAL(Become::args[1].u, Street::person(1).handle().lo);
-    CHECK(test::choose("Return to my character"));
+    CHECK(rows::choose("Return to my character"));
     CHECK_EQUAL(Become::count, 2);
 
     setSpecies(1, human);
-    CHECK(test::choose("Become the nearest animal"));
+    CHECK(rows::choose("Possess the nearest animal"));
     CHECK_EQUAL(Become::count, 2);
 }
 
@@ -118,10 +119,10 @@ TEST(playsAsAnAnimalFromTheModelChanger) {
     openPage([] { test::putRest(needs<outfitNeeds, personNeeds, Entity::removeNeeds, Entity::moveNeeds>); });
     test::press(buttons::circle);
     test::press(buttons::circle);
-    CHECK(test::choose("Player Model Menu"));
-    CHECK(test::choose("Model Changer"));
+    CHECK(rows::choose("Clothes & looks"));
+    CHECK(rows::choose("Choose a character"));
     const CatalogGroup &dogs = peopleGroups[peopleGroup::firstAnimals];
-    CHECK(test::choose((std::string(dogs.name) + " (" + std::to_string(dogs.entries.size()) + ")").c_str()));
+    CHECK(rows::choose((std::string(dogs.name) + " (" + std::to_string(dogs.entries.size()) + ")").c_str()));
     test::press(buttons::cross);
     test::frames(10);
     CHECK_EQUAL(Street::next, 1);
@@ -138,9 +139,9 @@ TEST(playsAsAnAnimalFromTheModelChanger) {
 
     test::press(buttons::circle);
     test::press(buttons::circle);
-    CHECK(test::choose("Random model"));
-    CHECK(test::game.help.find("You are an animal") != std::string::npos);
-    CHECK(test::choose("Back to my character"));
+    CHECK(rows::choose("Random character"));
+    CHECK(test::game.message.find("You are an animal") != std::string::npos);
+    CHECK(rows::choose("Back to my character"));
     CHECK_EQUAL(Become::count, 3);
     CHECK_EQUAL(Become::args[1].u, fake::player.lo);
     CHECK_EQUAL(Move::count, 0);
@@ -171,20 +172,32 @@ void openModelsAs(uint64_t model) {
     bePlayer(model);
     test::press(buttons::circle);
     test::press(buttons::circle);
-    CHECK(test::choose("Player Model Menu"));
+    CHECK(rows::choose("Clothes & looks"));
     test::frames(130);
 }
 
 void chooseMainCharacter(const char *name) {
-    CHECK(test::choose("Model Changer"));
-    CHECK(test::choose("Main Characters (2)"));
-    CHECK(test::choose(name));
+    CHECK(rows::choose("Choose a character"));
+    CHECK(rows::choose("Main Characters (2)"));
+    CHECK(rows::choose(name));
     test::frames(10);
     test::press(buttons::circle);
     test::press(buttons::circle);
 }
 
 } // namespace
+
+TEST(charactersUsedLastStandOnTop) {
+    openModelsAs(jason);
+    chooseMainCharacter("Lucia Caminos");
+    test::press(test::openCombo);
+    CHECK(test::game.saved.find("last_characters=") != std::string::npos);
+    CHECK(test::game.saved.find("last_characters=\n") == std::string::npos);
+    test::openMenu();
+    CHECK(rows::choose("Choose a character"));
+    CHECK(test::shows(">Last used<"));
+    CHECK(rows::select("Lucia Caminos"));
+}
 
 TEST(knowsTheSexOfAModel) {
     CHECK(sexOf(lucia) == Sex::Female);
@@ -215,7 +228,7 @@ TEST(playsAsAWholePersonOfTheOtherSex) {
     /* Their own body went home, and comes to where the player is now. */
     const Vec3 far = fake::playerPosition + Vec3{.x = 500.0F};
     Street::place(0, far);
-    CHECK(test::choose("Back to my character"));
+    CHECK(rows::choose("Back to my character"));
     CHECK_EQUAL(Move::count, 1);
     CHECK_EQUAL(Move::args[0].u, fake::player.lo);
     CHECK(Move::argument<Vec3>(2).distance(far) < 3.0F);
@@ -237,8 +250,8 @@ TEST(playsAsAWholePersonWhenTheSexIsUnknown) {
         test::frames(130);
 
         /* From one of them to the next, without the own body in between. */
-        CHECK(test::choose("Model Changer"));
-        CHECK(test::choose((std::string(story.name) + " (" + std::to_string(story.entries.size()) + ")").c_str()));
+        CHECK(rows::choose("Choose a character"));
+        CHECK(rows::choose((std::string(story.name) + " (" + std::to_string(story.entries.size()) + ")").c_str()));
         test::press(buttons::cross);
         test::frames(130);
         CHECK_EQUAL(Become::count, 2);
@@ -271,8 +284,8 @@ TEST(returnsBeforeWearingAModelOfTheOwnSex) {
 TEST(backToMyCharacterLeavesSomebodyWhoWasPossessed) {
     /* Jason plays as another man, and then a save of Lucia is loaded. */
     openModelsAs(jason);
-    CHECK(test::choose("Model Changer"));
-    CHECK(test::choose(
+    CHECK(rows::choose("Choose a character"));
+    CHECK(rows::choose(
         ("Pedestrians: Men (" + std::to_string(peopleGroups[peopleGroup::men].entries.size()) + ")").c_str()));
     test::press(buttons::cross);
     test::frames(130);
@@ -290,15 +303,15 @@ TEST(backToMyCharacterLeavesSomebodyWhoWasPossessed) {
     Street::addPerson(fake::playerPosition + Vec3{.x = 3.0F});
     makeHuman(0, jason);
     test::press(buttons::circle);
-    CHECK(test::choose("Self Menu"));
-    CHECK(test::choose("Possess and clone"));
-    CHECK(test::choose("Possess nearest ped"));
+    CHECK(rows::choose("Player"));
+    CHECK(rows::choose("Be somebody else"));
+    CHECK(rows::choose("Possess the nearest person"));
     CHECK_EQUAL(Become::count, 1);
     test::frames(10);
     test::press(buttons::circle);
     test::press(buttons::circle);
-    CHECK(test::choose("Player Model Menu"));
-    CHECK(test::choose("Back to my character"));
+    CHECK(rows::choose("Clothes & looks"));
+    CHECK(rows::choose("Back to my character"));
     CHECK_EQUAL(Become::count, 2);
     CHECK_EQUAL(Become::args[1].u, fake::player.lo);
     CHECK_EQUAL(Move::count, 0);
@@ -324,7 +337,7 @@ void comeBack() {
             const Vec3 place = fake::playerPosition + Vec3{.x = walked};
             std::memcpy(context->result, &place, sizeof place);
         });
-    CHECK(test::choose("Back to my character"));
+    CHECK(rows::choose("Back to my character"));
     CHECK_EQUAL(Become::count, 2);
 }
 
@@ -378,7 +391,7 @@ TEST(attacksWhoIsInFrontOfAnAnimal) {
         setSpecies(1, human);
     });
     setPlayerSpecies(human);
-    CHECK(test::choose("Attack with R2 as an animal"));
+    CHECK(rows::choose("Attack as an animal"));
     pull(5);
     CHECK_EQUAL(Attack::count, 0);
     letGo();
@@ -402,7 +415,7 @@ TEST(attacksWhoIsInFrontOfAnAnimal) {
     letGo();
     CHECK_EQUAL(Stop::count, 1);
 
-    CHECK(test::choose("Attack with R2 as an animal"));
+    CHECK(rows::choose("Attack as an animal"));
     pull(30);
     CHECK_EQUAL(Walk::count, 2);
     letGo();
@@ -442,11 +455,59 @@ std::string titleOf(int32_t group) {
 
 /* From the page for the models, and back to it. */
 void chooseFrom(int32_t group) {
-    CHECK(test::choose("Model Changer"));
-    CHECK(test::choose(titleOf(group).c_str()));
+    CHECK(rows::choose("Choose a character"));
+    CHECK(rows::choose(titleOf(group).c_str()));
     test::press(buttons::cross);
     test::press(buttons::circle);
     test::press(buttons::circle);
+}
+
+/* What the game knows about Jason, Lucia and one more. */
+struct ModelInfo {
+    uint32_t unknown = 0;
+    uint32_t body = 0; /* what it is drawn with */
+};
+
+struct ModelTable {
+    uint32_t unknown1 = 0;
+    uint32_t buckets = 1; /* the table starts here */
+    uint32_t unknown2 = 0;
+    uint32_t count = 0;
+    const uint64_t *models = nullptr;
+    uint64_t unknown3 = 0;
+    const uint32_t *places = nullptr;
+    uint8_t unknown4[0x38] = {};
+};
+
+struct ModelList {
+    const ModelInfo *const *start = nullptr;
+    uint32_t stride = sizeof(void *);
+    uint32_t room = 0;
+};
+
+constexpr uint32_t bodyOfJason = 1;
+constexpr uint32_t bodyOfLucia = 2;
+constexpr uint32_t bodyOfNobodyElse = 3;
+
+void giveBody(uint64_t model, uint32_t body) {
+    constexpr int32_t size = 3;
+    static constexpr uint32_t places[size] = {1, 2, 3};
+    static uint64_t models[size];
+    static ModelInfo infos[size];
+    static const ModelInfo *const pointers[size + 1] = {nullptr, &infos[0], &infos[1], &infos[2]};
+    static ModelTable table;
+    static ModelList list;
+    models[0] = jason;
+    models[1] = lucia;
+    models[2] = model;
+    infos[0].body = bodyOfJason;
+    infos[1].body = bodyOfLucia;
+    infos[2].body = body;
+    table = {.count = size, .models = models, .places = places};
+    list = {.start = pointers, .room = size + 1};
+    test::put(addresses::modelTable, &table.buckets);
+    test::put(addresses::modelList, &list);
+    test::put(menu::values::archetypeDrawable, offsetof(ModelInfo, body));
 }
 
 void openSwapping() {
@@ -455,7 +516,7 @@ void openSwapping() {
     test::put(
         natives::entityHealth,
         +[](NativeContext *context) { context->result[0].u = dead.contains(context->args[0].u) ? 0 : 100; });
-    CHECK(test::choose("Swap the whole body"));
+    CHECK(rows::choose("Swap the whole body"));
 }
 
 bool isInOwnBody() {
@@ -476,7 +537,7 @@ void playAsFirstMan() {
 }
 
 bool isHelp(const char *text) {
-    return test::game.help == text;
+    return test::game.message == text;
 }
 
 /* As at the start of a save, or when the game changes to the other character. */
@@ -498,7 +559,7 @@ TEST(swapsTheWholeBodyOnlyWhenAsked) {
 
     playAsFirstMan();
     CHECK_EQUAL(Wear::count, 0);
-    CHECK(test::choose("Back to my character"));
+    CHECK(rows::choose("Back to my character"));
     test::frames(200);
     CHECK(isInOwnBody());
     CHECK(Street::isGone(Street::person(0)));
@@ -507,16 +568,16 @@ TEST(swapsTheWholeBodyOnlyWhenAsked) {
 
 TEST(swapsTheBodyForFavouritesAndAtRandom) {
     playAsFirstMan();
-    CHECK(test::choose("Add or remove my model as favourite"));
-    CHECK(test::choose("Back to my character"));
+    CHECK(rows::choose("Add or remove as favourite"));
+    CHECK(rows::choose("Back to my character"));
     test::frames(60);
-    CHECK(test::choose("Favourite models"));
+    CHECK(rows::choose("Favourite characters"));
     test::press(buttons::cross);
     test::frames(10);
     CHECK(isPerson(1));
     test::press(buttons::circle);
     makeHuman(1, firstMan());
-    CHECK(test::choose("Random model"));
+    CHECK(rows::choose("Random character"));
     test::frames(60);
     CHECK(isPerson(2));
     CHECK(Street::isGone(Street::person(1)));
@@ -530,6 +591,23 @@ TEST(theOwnModelNeedsNoOtherBody) {
     CHECK_EQUAL(Wear::count, 1);
 }
 
+TEST(wearsSomebodyOfTheStoryWithTheSameBody) {
+    constexpr int32_t story = 1;
+    const uint64_t somebody = peopleGroups[story].entries[0].id;
+    CHECK(sexOf(somebody) == Sex::Unknown);
+    for (const uint32_t body : {bodyOfJason, bodyOfLucia, bodyOfNobodyElse}) {
+        for (const uint64_t own : {jason, lucia}) {
+            openModelsAs(own);
+            giveBody(somebody, body);
+            chooseFrom(story);
+            test::frames(10);
+            const bool isSame = body == (own == jason ? bodyOfJason : bodyOfLucia);
+            CHECK_EQUAL(Become::count, isSame ? 0 : 1);
+            CHECK_EQUAL(Wear::count, isSame ? 1 : 0);
+        }
+    }
+}
+
 TEST(backToMyCharacterStopsABodyThatStillLoads) {
     openSwapping();
     Loaded::result = 0;
@@ -537,7 +615,7 @@ TEST(backToMyCharacterStopsABodyThatStillLoads) {
     test::frames(10);
     chooseFrom(peopleGroup::men);
     CHECK(isHelp("Wait for the last one to load."));
-    CHECK(test::choose("Back to my character"));
+    CHECK(rows::choose("Back to my character"));
     CHECK(isHelp("The change is cancelled."));
     Loaded::result = 1;
     test::frames(10);
@@ -594,19 +672,19 @@ TEST(goesBackOnlyOnFootAndAlive) {
     playAsFirstMan();
     const Vehicle car = Street::addCar();
     Street::sit(Player::current(), car, seats::driver);
-    CHECK(test::choose("Back to my character"));
+    CHECK(rows::choose("Back to my character"));
     CHECK(isHelp("Get out of the vehicle first."));
     CHECK(isPerson(0));
     Street::getOut(Player::current());
     dead.insert(body.lo);
-    CHECK(test::choose("Back to my character"));
+    CHECK(rows::choose("Back to my character"));
     CHECK(isHelp("Wait until you are alive again."));
     CHECK(isPerson(0));
 }
 
 TEST(theSwitchBringsTheOwnBodyBack) {
     playAsFirstMan();
-    CHECK(test::choose("Swap the whole body"));
+    CHECK(rows::choose("Swap the whole body"));
     test::frames(60);
     CHECK(isInOwnBody());
     CHECK(Street::isGone(Street::person(0)));
@@ -641,7 +719,7 @@ TEST(staysWhenTheOwnBodyIsGone) {
     test::put(
         addresses::entityObject,
         +[](const Handle *entity) { return *entity == fake::player ? uintptr_t{0} : Street::Entities::object(0); });
-    CHECK(test::choose("Back to my character"));
+    CHECK(rows::choose("Back to my character"));
     CHECK(isHelp("Your body is gone. Load your save to get it back."));
     CHECK(isPerson(0));
 
@@ -658,7 +736,7 @@ TEST(revivesTheOwnBody) {
     Revive::use();
     test::putRest(needs<Person::reviveNeeds>);
     dead.insert(fake::player.lo);
-    CHECK(test::choose("Back to my character"));
+    CHECK(rows::choose("Back to my character"));
     CHECK(isInOwnBody());
     CHECK_EQUAL(Revive::count, 1);
     CHECK_EQUAL(Revive::args[0].u, fake::player.lo);
@@ -679,7 +757,7 @@ TEST(isInTheOwnBodyAgainAfterADeath) {
 
 TEST(keepsTheWholeBodyAfterADeath) {
     playAsFirstMan();
-    CHECK(test::choose("Keep my model after death"));
+    CHECK(rows::choose("Stay this character after death"));
     dead.insert(body.lo);
     test::frames(10);
     dead.clear();
@@ -696,7 +774,7 @@ TEST(keepsTheWholeBodyAfterADeath) {
     CHECK_EQUAL(Become::count, 2);
     CHECK(isPerson(1));
     CHECK(Street::isGone(Street::person(0)));
-    CHECK(test::choose("Keep my model after death"));
+    CHECK(rows::choose("Stay this character after death"));
 }
 
 TEST(takesAMadeBodyAwayThatTheGameLeft) {
@@ -719,7 +797,7 @@ TEST(leavesSomebodyWithTheHandleOfAMadeBodyAlone) {
 
 TEST(swapsTheBodyAgainAfterLoading) {
     playAsFirstMan();
-    CHECK(test::choose("Always play as the model I choose"));
+    CHECK(rows::choose("Always play as this character"));
     test::frames(10);
     const int32_t before = Become::count;
     makePlayerAnew();
@@ -728,7 +806,7 @@ TEST(swapsTheBodyAgainAfterLoading) {
     test::frames(150);
     CHECK_EQUAL(Become::count, before + 1);
     CHECK_EQUAL(Wear::count, 0);
-    CHECK(test::choose("Always play as the model I choose"));
+    CHECK(rows::choose("Always play as this character"));
 }
 
 TEST(anOutfitForAMadeBodyLeavesTheOwnOneAlone) {
@@ -737,17 +815,17 @@ TEST(anOutfitForAMadeBodyLeavesTheOwnOneAlone) {
     chooseFrom(peopleGroup::men);
     test::frames(130);
     CHECK_EQUAL(Wear::count, 1);
-    CHECK(test::choose("Swap the whole body"));
+    CHECK(rows::choose("Swap the whole body"));
     chooseMainCharacter("Lucia Caminos");
     makeHuman(0, lucia);
     CHECK(isPerson(0));
 
-    CHECK(test::choose("Reset my outfit"));
+    CHECK(rows::choose("Reset my outfit"));
     test::frames(10);
     CHECK_EQUAL(Wear::count, 2);
     CHECK_EQUAL(Wear::args[0].u, body.lo);
 
-    CHECK(test::choose("Back to my character"));
+    CHECK(rows::choose("Back to my character"));
     CHECK(isInOwnBody());
     test::frames(100);
     CHECK_EQUAL(Wear::count, 3); /* their own clothes */
@@ -804,17 +882,17 @@ TEST(theTieOfTheOwnBodyStaysLent) {
     wardrobe.wear({shirt});
     test::press(buttons::circle);
     test::press(buttons::circle);
-    CHECK(test::choose("Player Model Menu"));
-    CHECK(test::choose("Wardrobe Menu"));
-    CHECK(test::choose("Accessories"));
-    CHECK(test::select("Tie"));
+    CHECK(rows::choose("Clothes & looks"));
+    CHECK(rows::choose("Clothes & looks"));
+    CHECK(rows::choose("Accessories"));
+    CHECK(rows::select("Tie"));
     test::press(buttons::padRight);
     test::frames(100);
     CHECK_EQUAL(wardrobe.lent(), 1);
     test::press(buttons::circle);
     test::press(buttons::circle);
     test::press(buttons::circle);
-    CHECK(test::choose("Self Menu"));
+    CHECK(rows::choose("Player"));
 
     /* The next body has the same tie, and loses it. */
     dressed = {ownNumber, 0};
@@ -822,8 +900,8 @@ TEST(theTieOfTheOwnBodyStaysLent) {
     test::put(
         addresses::personLook,
         +[](uint32_t number) { return dressed.contains(number) ? lookOfWardrobe(number) : uintptr_t{0}; });
-    CHECK(test::choose("Possess and clone"));
-    CHECK(test::choose("Possess nearest ped"));
+    CHECK(rows::choose("Be somebody else"));
+    CHECK(rows::choose("Possess the nearest person"));
     CHECK(isPerson(0));
     test::frames(100);
     dressed = {ownNumber};

@@ -16,6 +16,9 @@ inline constexpr size_t rowIdCapacity = 64;
  * own, not a copy. */
 void writeRowId(TextWriter &out, const Page &page, const Item &item);
 
+/* The same way of writing for any other name, such as the title of a page. */
+void writeNameAsId(TextWriter &out, const char *text);
+
 /* Or nullptr. Headings are never found. */
 const Item *findRowById(const Page &page, const char *id);
 

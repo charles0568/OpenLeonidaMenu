@@ -18,12 +18,12 @@ std::string fileOf(const std::string &name) {
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
-PngFile read(std::string_view bytes) {
+PictureFile read(std::string_view bytes) {
     return readPng({reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size()});
 }
 
 std::string problemOf(std::string_view bytes) {
-    const PngFile file = read(bytes);
+    const PictureFile file = read(bytes);
     return file.problem ? file.problem : "none";
 }
 
@@ -66,11 +66,11 @@ Image plainImage(uint32_t width, uint32_t height, const Color &color) {
 } // namespace
 
 TEST(readsAllKindsOfPng) {
-    const PngFile rgb = read(fileOf("rgb.png"));
-    const PngFile rgba = read(fileOf("rgba.png"));
-    const PngFile palette = read(fileOf("palette.png"));
+    const PictureFile rgb = read(fileOf("rgb.png"));
+    const PictureFile rgba = read(fileOf("rgba.png"));
+    const PictureFile palette = read(fileOf("palette.png"));
     constexpr Color colors[] = {{255, 0, 0, 255}, {0, 255, 0, 128}, {0, 0, 255, 255}};
-    for (const PngFile *file : {&rgb, &rgba, &palette}) {
+    for (const PictureFile *file : {&rgb, &rgba, &palette}) {
         CHECK(!file->problem);
         CHECK_EQUAL(file->image.width, 32U);
         CHECK_EQUAL(file->image.height, 25U);
@@ -94,7 +94,7 @@ TEST(readsAllKindsOfPng) {
 TEST(readsWhatTheLoaderWrites) {
     Image image = plainImage(300, 100, {1, 2, 3, 4});
     image.pixels.back() = {5, 6, 7, 8};
-    const PngFile file = read(writePng(image));
+    const PictureFile file = read(writePng(image));
     CHECK(!file.problem);
     CHECK(file.image.pixels == image.pixels);
 }
@@ -129,7 +129,7 @@ TEST(survivesBrokenFiles) {
                 std::string broken = whole;
                 broken[place] = static_cast<char>(static_cast<uint8_t>(broken[place]) ^ change);
                 CHECK(read(broken).problem);
-                const PngFile file = read(withRightChecksums(broken)); /* some of these are fine */
+                const PictureFile file = read(withRightChecksums(broken)); /* some of these are fine */
                 CHECK(file.problem || file.image.pixels.size() == size_t{file.image.width} * file.image.height);
             }
         }

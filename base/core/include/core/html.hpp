@@ -15,6 +15,6 @@ void writeHtmlFont(TextWriter &out, const TextSpan &span);
 void writeHtmlLine(TextWriter &out, Align align, List<const TextSpan> spans);
 
 /* A choice and its place in the list, to the right: "Rain  2 / 7". */
-void writeHtmlChoice(TextWriter &out, const TextSpan &name, int32_t position, int32_t count);
+void writeHtmlChoice(TextWriter &out, const TextSpan &name, uint32_t slashColor, int32_t position, int32_t count);
 
 } // namespace ol

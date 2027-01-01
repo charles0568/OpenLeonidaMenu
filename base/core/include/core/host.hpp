@@ -29,14 +29,21 @@ struct Picture {
     Format format;
 };
 
+/* The picture at the top of the menu, in the built-in theme with this name. */
+struct HeaderPicture {
+    char name[64];
+    Picture picture;
+};
+
 struct Host {
+    static constexpr int32_t mostHeaders = 16;
+
     uint64_t offsets[offsetCount]; /* live addresses and plain values, by OffsetId::index */
     uint64_t imageBase;
 
     uint64_t (*clock)(); /* microseconds; may be nullptr */
 
-    Picture header;
-    Picture footer;
+    HeaderPicture headers[mostHeaders]; /* the unused ones have no name */
 
     const char *gameVersion;
     const char *gameTitle;
@@ -58,13 +65,15 @@ void resetHelp();
 /* The loader finds these by name. */
 extern "C" {
 
-/* From the per-frame hook. Does its work once per game frame. */
+/* After each script of the game. Does its work once per game frame. */
 void ol_core_tick();
 
-/* What the game gets to see of the controller. The trampoline writes the stick over the one it read. */
+/* What the game gets to see of the controller. The trampoline writes the sticks over those it read. */
 struct PadAnswer {
     uint32_t hidden; /* buttons */
-    uint8_t rightX;  /* centered at 128 */
+    uint8_t leftX;   /* centered at 128, like the others */
+    uint8_t leftY;
+    uint8_t rightX;
     uint8_t rightY;
 };
 static_assert(sizeof(PadAnswer) == sizeof(uint64_t), "it must fit into one register");

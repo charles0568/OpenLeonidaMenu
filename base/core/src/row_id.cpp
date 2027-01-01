@@ -46,10 +46,10 @@ void appendName(TextWriter &out, const char *label, bool withBrackets) {
 }
 
 /* A unit or a count in brackets does not belong to the name, unless there is nothing else. */
-struct Name {
+struct RowName {
     char text[rowIdCapacity - 8] = {}; /* a number may follow */
 
-    explicit Name(const Item &item) {
+    explicit RowName(const Item &item) {
         const char *const source = item.fixedId() ? item.fixedId() : item.label();
         TextWriter out(text);
         appendName(out, source, false);
@@ -63,6 +63,10 @@ struct Name {
 };
 
 } // namespace
+
+void writeNameAsId(TextWriter &out, const char *text) {
+    appendName(out, text, true);
+}
 
 void writeRowId(TextWriter &out, const Page &page, const Item &item) {
     RowIds ids;
@@ -106,7 +110,7 @@ bool RowIds::isGiven(uint32_t hash) const {
 
 /* The number may give the name of another row: "Guard", "Guard" and "Guard 2" are guard, guard_2 and guard_2_2. */
 void RowIds::write(TextWriter &out, const Item &item) {
-    const Name name(item);
+    const RowName name(item);
     char text[rowIdCapacity];
     TextWriter(text).append(name.text);
     for (int32_t number = 2; isGiven(textKeyOf(text)); number++) {

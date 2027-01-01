@@ -1,5 +1,6 @@
 #include "weapon/weapon.hpp"
 
+#include "common/tasks.hpp"
 #include "weapon/no_limits.hpp"
 
 using namespace ol;
@@ -94,41 +95,59 @@ constexpr Setting settings[] = {
 };
 
 constexpr const OffsetId *punchNeeds =
-    needs<menu::natives::pedCanRagdoll, nearbyNeeds, menu::natives::pedMeleeTarget, natives::entitySetVelocity>;
+    needs<menu::natives::pedCanRagdoll, nearbyNeeds, menu::natives::pedMeleeTarget, natives::entitySetVelocity,
+          taskNeeds, natives::entityBone, menu::natives::entityBonePosition>;
 
-constexpr Item items[] = {
+constexpr Item noLimitItems[] = {
+    Toggle("Shoot anywhere", shootAnywhere)
+        .needs(needs<shootAnywhereNeeds>)
+        .about("Lets you use weapons where the game forbids it"),
+    Toggle("Hurt protected people", hurtProtected)
+        .needs(needs<hurtProtectedNeeds>)
+        .about("Also hurts people and vehicles that the game protects; aim at them first"),
+};
+
+constexpr Item shootThingsItems[] = {
     Toggle("Teleport gun", teleportGun)
         .needs(needs<shotNeeds, Player::teleportNeeds>)
         .about("Takes you to the place you shoot"),
-    Toggle("Shoot vehicles", shootVehicles)
+    Toggle("Throw vehicles", shootVehicles)
+        .foundBy("shoot cars")
         .needs(needs<shotNeeds, vehicleNeeds>)
-        .about("Every shot also throws a random car"),
-    Toggle("Gravity gun (hold R2)", gravityGun)
-        .needs(needs<cameraRayNeeds, natives::entitySetVelocity, addresses::entityObject>)
-        .about("Lifts what you look at; let go of R2 to throw it; on foot only"),
-    Choice("Shoot peds", shootPeople, shootPeopleNames)
+        .about("Every shot also throws a random vehicle"),
+    Choice("Throw people or animals", shootPeople, shootPeopleNames)
+        .foundBy("shoot peds")
         .needs(needs<shotNeeds, personNeeds>)
-        .about("Every shot also throws a person or an animal"),
-    Section("Without limits"),
-    Toggle("Shoot anywhere (no-gun places too)", shootAnywhere)
-        .needs(needs<shootAnywhereNeeds>)
-        .about("Lets you use weapons where the game forbids it"),
-    Toggle("Hurt protected people, vehicles", hurtProtected)
-        .needs(needs<hurtProtectedNeeds>)
-        .about("Lets you hurt those the game protects; aim at them first"),
-    Section("Gravity gun"),
-    Number("Launch power", launchPower, powerRange).about("How hard the gravity gun throws"),
-    Number("Grab reach (m)", grabReach, reachRange).about("How far away the gravity gun can grab something"),
-    Toggle("Pull in / out (L1 / R1)", canPull).about("Moves what you hold with the gravity gun closer or further away"),
-    Section("Melee"),
+        .about("Every shot also throws one of these"),
+};
+
+constexpr Item gravityGunItems[] = {
+    Toggle("Gravity gun", gravityGun)
+        .needs(needs<cameraRayNeeds, natives::entitySetVelocity, addresses::entityObject>)
+        .about("Hold R2 to lift what you look at, and let go to throw it; on foot only"),
+    Number("Launch power", launchPower, powerRange).partOf(gravityGun).about("How hard the gravity gun throws"),
+    Number("Grab reach", grabReach, reachRange, " m")
+        .partOf(gravityGun)
+        .about("How far away the gravity gun can grab something"),
+    Toggle("Pull closer or push away", canPull)
+        .partOf(gravityGun)
+        .about("L1 brings what you hold with the gravity gun closer, R1 moves it away"),
+};
+
+constexpr Item punchItems[] = {
     Toggle("Super punch", superPunch).needs(punchNeeds).about("Your punches send people and vehicles flying"),
-    Number("Punch power", punchPower, punchRange).about("How far Super punch and Explosive punch throw"),
+    Number("Punch power", punchPower, punchRange)
+        .partOf([] { return superPunch || explosivePunch; })
+        .about("How far Super punch and Explosive punch throw"),
     Toggle("Explosive punch", explosivePunch).needs(punchNeeds).about("What you punch flies away and then explodes"),
-    Toggle("One hit kill (melee)", deadlyPunch).needs(punchNeeds).about("Whoever you hit in a fight dies"),
+    Toggle("One hit kill", deadlyPunch).needs(punchNeeds).about("Whoever you hit without a gun dies"),
 };
 
 } // namespace
 
 const Feature funGunsFeature = {.settings = settings, .frame = frame};
 
-const Page funGunsPage = {.title = "Fun guns", .items = items};
+const Rows noLimitRows = noLimitItems;
+const Rows shootThingsRows = shootThingsItems;
+const Rows gravityGunRows = gravityGunItems;
+const Rows punchRows = punchItems;

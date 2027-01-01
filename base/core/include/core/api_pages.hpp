@@ -13,9 +13,6 @@ namespace ol {
 /* Goes there like openPage, but the page on the screen is not opened again, as that may look up its values. */
 FoundPage openApiPage(const Navigation &navigation, const char *path);
 
-/* Changes with the value of a row. Always 0 for one without. */
-uint32_t hashOfValue(const Item &item);
-
 /* Empty for the first page. Returns false for a page that no row leads to, such as what a search found. */
 bool writePathOf(TextWriter &out, const Navigation &navigation);
 

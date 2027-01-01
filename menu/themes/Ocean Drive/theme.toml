@@ -1,0 +1,58 @@
+# Ocean Drive: hotels with neon edges in a violet night.
+# What is not here is as in Dusk Compact, which shows everything that a theme can say.
+
+[colors]
+dark = "#14102E"
+bar = "#2C2360"
+bar_text = "#DBD5F0"
+light = "#F5F2FF"
+soft = "#8CF0E2"
+icons = "#C9B6FF"
+headings = "#C9B6FF"
+heading_lines = "#6A55B8"
+accent = "#8CF0E2"
+accent_text = "#101010"
+quiet = "#9F98C2"
+faint = "#676186"
+track = "#3A3657"
+
+highlight = "#B6F1E8"
+highlight_text = "#17123A"
+highlight_soft = "#3E1F96"
+highlight_accent = "#4B2BB0"
+highlight_quiet = "#4E6076"
+highlight_faint = "#779AA3"
+highlight_track = "#98C8C8"
+
+[fonts]
+titles = "sans"
+texts = "sans"
+
+[menu]
+opacity = 93
+corner_radius = 14
+
+[header]
+height = 180
+
+[row.selected]
+background = ["#DCCBFF", "highlight"]
+corner_radius = 0
+margin = 0
+
+[row.selected.edge]
+show = true
+color = "#7A4DF0"
+
+[switch]
+corner_radius = 3
+
+[slider]
+corner_radius = 2
+knob_width = 8
+
+[color_picker]
+corner_radius = 2
+
+[wheel.selected]
+background = ["#DCCBFF", "highlight"]

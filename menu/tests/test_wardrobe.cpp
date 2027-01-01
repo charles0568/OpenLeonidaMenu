@@ -1,7 +1,9 @@
 #include "check.hpp"
 #include "fake_keyboard.hpp"
+#include "fake_own_armour.hpp"
 #include "fake_wardrobe.hpp"
 #include "recorded.hpp"
+#include "rows.hpp"
 
 #include "self/wardrobe.hpp"
 #include "settings/settings.hpp"
@@ -15,6 +17,7 @@
 /* The Wardrobe Menu, for a man in a town with few shops. */
 
 using namespace ol;
+using test::FakeOwnArmour;
 using test::FakeWardrobe;
 
 namespace {
@@ -24,7 +27,6 @@ enum PieceId : uint32_t {
     Beret = 11,
     Tee = 20,
     Vest = 21,
-    Plates = 22,
     Chinos = 30,
     Shorts = 31,
     Sneakers = 40,
@@ -56,31 +58,56 @@ class Town {
         wardrobe.name(Rose, "Outline", "Rose");
         wardrobe.wear({Cap, Tee, Chinos, Sneakers});
         test::openMenu();
-        test::choose("Player Model Menu");
-        test::choose("Wardrobe Menu");
+        rows::choose("Clothes & looks");
+        rows::choose("Clothes & looks");
     }
 
     FakeWardrobe wardrobe;
 };
 
-/* Only who wears body armour has room for some. */
+/* Only who wears body armour has room for some. The shops list another one before the one that the game gives. */
 struct ArmouredTown {
-    ArmouredTown() {
-        wardrobe.sell(Tee, ClothesSlot::TShirts, FakeWardrobe::men);
-        wardrobe.sell(Plates, ClothesSlot::BodyArmour, FakeWardrobe::men);
-        wardrobe.sell(Chinos, ClothesSlot::Trousers, FakeWardrobe::men);
+    static constexpr uint32_t olive = 0x3fc7fc1;
+    static constexpr uint32_t blackForMen = textKeyOf("garment_s01_armortorsomilitary_mr1_000_001");
+    static constexpr uint32_t blackForWomen = textKeyOf("garment_s01_armortorsomilitary_fr1_000_001");
+    static constexpr uint32_t khaki = 0xcf6b169f;
+
+    explicit ArmouredTown(uint32_t wearer = FakeWardrobe::men) {
+        wardrobe.sell(Tee, ClothesSlot::TShirts, wearer);
+        wardrobe.sell(Chinos, ClothesSlot::Trousers, wearer);
+        sellArmour(olive, wearer);
+        sellArmour(khaki, wearer);
+        sellArmour(blackForMen, FakeWardrobe::men);
+        sellArmour(blackForWomen, FakeWardrobe::women);
         wardrobe.wear({Tee, Chinos});
         worn = &wardrobe;
         filled = 0;
         test::put(
             natives::pedMaxArmour, +[](NativeContext *context) {
-                const bool hasArmour = std::ranges::count(worn->worn(), uint32_t{Plates}) > 0;
+                const bool hasArmour = static_cast<bool>(armourOn(*worn));
                 context->result[0].u = hasArmour ? 0x42480000 : 0; /* 50.0 */
             });
         test::put(natives::pedSetArmour, +[](NativeContext * /*context*/) { filled++; });
         test::openMenu();
-        test::choose("Self Menu");
+        rows::choose("Player");
     }
+
+    void sellArmour(uint32_t piece, uint32_t wearer) {
+        wardrobe.sell(piece, ClothesSlot::BodyArmour, wearer);
+        wardrobe.setTagsOf(piece, {FakeOwnArmour::bodyArmourTag});
+    }
+
+    /* Or 0. */
+    static uint32_t armourOn(const FakeWardrobe &wardrobe) {
+        for (const uint32_t piece : wardrobe.worn()) {
+            if (piece == olive || piece == khaki || piece == blackForMen || piece == blackForWomen) {
+                return piece;
+            }
+        }
+        return 0;
+    }
+
+    [[nodiscard]] uint32_t armour() const { return armourOn(wardrobe); }
 
     FakeWardrobe wardrobe;
     static inline const FakeWardrobe *worn = nullptr;
@@ -103,8 +130,8 @@ struct TownWithScarf {
         }
         wardrobe.wear({blouse, slacks});
         test::openMenu();
-        test::choose("Player Model Menu");
-        test::choose("Wardrobe Menu");
+        rows::choose("Clothes & looks");
+        rows::choose("Clothes & looks");
     }
 
     FakeWardrobe wardrobe;
@@ -142,8 +169,8 @@ struct TownWithLenders {
 
     static void openWardrobe() {
         test::openMenu();
-        test::choose("Player Model Menu");
-        test::choose("Wardrobe Menu");
+        rows::choose("Clothes & looks");
+        rows::choose("Clothes & looks");
     }
 
     static void become(uint64_t model) {
@@ -159,8 +186,8 @@ struct TownWithLenders {
 
     /* From the page of the wardrobe. */
     static void pickFirstTie() {
-        test::choose("Accessories");
-        CHECK(test::select("Tie"));
+        rows::choose("Accessories");
+        CHECK(rows::select("Tie"));
         test::press(buttons::padRight);
     }
 
@@ -182,36 +209,88 @@ void waitForChange() {
 TEST(refillsArmourAndPutsSomeOnFirst) {
     test::start();
     const ArmouredTown town;
-    test::choose("Refill armour");
+    FakeOwnArmour owned(FakeOwnArmour::man);
+    owned.add(ArmouredTown::khaki);
+    rows::choose("Refill armour");
     CHECK_EQUAL(ArmouredTown::filled, 0);
     test::frames(40);
-    CHECK(town.wardrobe.worn() == Ids({Tee, Plates, Chinos}));
+    CHECK_EQUAL(town.armour(), ArmouredTown::khaki);
     CHECK_EQUAL(ArmouredTown::filled, 6);
+    CHECK(owned.worn() == Ids({ArmouredTown::khaki}));
 
-    test::choose("Refill armour");
+    rows::choose("Refill armour");
     CHECK_EQUAL(ArmouredTown::filled, 12);
     test::frames(400);
     CHECK_EQUAL(ArmouredTown::filled, 12);
     CHECK_EQUAL(town.wardrobe.drafts, 0);
+    CHECK(owned.pieces() == Ids({ArmouredTown::khaki}));
+}
+
+TEST(givesArmourToWhoOwnsNone) {
+    test::start();
+    const ArmouredTown town(FakeWardrobe::women);
+    const FakeOwnArmour owned(FakeOwnArmour::woman);
+    rows::choose("Refill armour");
+    test::frames(40);
+    CHECK_EQUAL(town.armour(), ArmouredTown::blackForWomen);
+    CHECK(owned.pieces() == Ids({ArmouredTown::blackForWomen}));
+    CHECK(owned.worn() == Ids({ArmouredTown::blackForWomen}));
+}
+
+/* A woman who wears the clothes of a man. */
+TEST(givesNoArmourThatIsNotMadeForTheCharacter) {
+    test::start();
+    const ArmouredTown town;
+    FakeOwnArmour owned(FakeOwnArmour::woman);
+    owned.add(ArmouredTown::blackForWomen);
+    rows::choose("Refill armour");
+    test::frames(40);
+    CHECK_EQUAL(town.armour(), ArmouredTown::blackForMen);
+    CHECK_EQUAL(ArmouredTown::filled, 6);
+    CHECK(owned.pieces() == Ids({ArmouredTown::blackForWomen}));
+    CHECK(owned.worn().empty());
+}
+
+TEST(refillsOtherArmourWithoutChangingIt) {
+    test::start();
+    ArmouredTown town;
+    FakeOwnArmour owned(FakeOwnArmour::man);
+    owned.add(ArmouredTown::blackForMen);
+    town.wardrobe.wear({Tee, Chinos, ArmouredTown::olive});
+    rows::choose("Refill armour");
+    test::frames(40);
+    CHECK_EQUAL(town.armour(), ArmouredTown::olive);
+    CHECK_EQUAL(ArmouredTown::filled, 6);
+    CHECK(owned.worn().empty());
+}
+
+TEST(refillingTellsTheGameThatOwnArmourIsWorn) {
+    test::start();
+    ArmouredTown town;
+    FakeOwnArmour owned(FakeOwnArmour::man);
+    owned.add(ArmouredTown::blackForMen);
+    town.wardrobe.wear({Tee, Chinos, ArmouredTown::blackForMen});
+    rows::choose("Refill armour");
+    CHECK(owned.worn() == Ids({ArmouredTown::blackForMen}));
 }
 
 TEST(picksTheColourOfAHatInPlace) {
     test::start();
     const Town town;
-    test::choose("Hats, masks & glasses");
-    test::choose("Hats");
+    rows::choose("Hats, masks & glasses");
+    rows::choose("Hats");
     CHECK(test::shows("Black"));
-    CHECK(test::select("Baseball cap"));
+    CHECK(rows::select("Baseball cap"));
     test::press(buttons::padRight);
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Beret, Tee, Chinos, Sneakers}));
-    CHECK_EQUAL(test::game.help, "White");
-    test::choose("None");
+    CHECK_EQUAL(test::game.message, "White");
+    rows::choose("None");
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Tee, Chinos, Sneakers}));
 
     /* Now it only shows the colour, until Cross puts it on. */
-    CHECK(test::select("Baseball cap"));
+    CHECK(rows::select("Baseball cap"));
     test::press(buttons::padRight);
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Tee, Chinos, Sneakers}));
@@ -224,10 +303,10 @@ TEST(showsAPictureOfTheChosenColour) {
     test::start();
     Town town;
     town.wardrobe.addPicture(Beret, 0x77);
-    test::choose("Hats, masks & glasses");
-    test::choose("Hats");
+    rows::choose("Hats, masks & glasses");
+    rows::choose("Hats");
     CHECK(!isPreviewVisible()); /* None */
-    test::select("Baseball cap");
+    rows::select("Baseball cap");
     CHECK(!isPreviewVisible()); /* the black one */
     test::press(buttons::padRight);
     CHECK(isPreviewVisible());
@@ -239,7 +318,7 @@ TEST(showsAPictureOfTheChosenColour) {
 TEST(offersNoDressesToMen) {
     test::start();
     const Town town;
-    test::choose("Bottoms & dresses");
+    rows::choose("Bottoms & dresses");
     CHECK(test::shows("Trousers"));
     CHECK(!test::shows("Dresses"));
 }
@@ -247,8 +326,8 @@ TEST(offersNoDressesToMen) {
 TEST(slidesThroughBeards) {
     test::start();
     const Town town;
-    test::choose("Hair & beard");
-    CHECK(test::select("Beard"));
+    rows::choose("Hair & beard");
+    CHECK(rows::select("Beard"));
     test::press(buttons::padRight);
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Cap, Tee, Chinos, Sneakers, Goatee}));
@@ -260,13 +339,13 @@ TEST(slidesThroughBeards) {
 TEST(addsAndRemovesTattoos) {
     test::start();
     const Town town;
-    test::choose("Tattoos");
-    test::choose("Left leg");
-    test::choose("Rose");
+    rows::choose("Tattoos");
+    rows::choose("Left leg");
+    rows::choose("Rose");
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Cap, Tee, Chinos, Sneakers, Rose}));
     test::press(buttons::circle);
-    test::choose("Remove all tattoos");
+    rows::choose("Remove all tattoos");
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Cap, Tee, Chinos, Sneakers}));
 }
@@ -274,22 +353,22 @@ TEST(addsAndRemovesTattoos) {
 TEST(aSecondPressTakesItOff) {
     test::start();
     const Town town;
-    test::choose("Tattoos");
-    test::choose("Left leg");
-    test::choose("Rose");
+    rows::choose("Tattoos");
+    rows::choose("Left leg");
+    rows::choose("Rose");
     waitForChange();
-    test::choose("Rose");
+    rows::choose("Rose");
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Cap, Tee, Chinos, Sneakers}));
-    test::choose("Rose");
+    rows::choose("Rose");
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Cap, Tee, Chinos, Sneakers, Rose}));
 
     test::press(buttons::circle);
     test::press(buttons::circle);
-    test::choose("Hats, masks & glasses");
-    test::choose("Hats");
-    CHECK(test::choose("Baseball cap"));
+    rows::choose("Hats, masks & glasses");
+    rows::choose("Hats");
+    CHECK(rows::choose("Baseball cap"));
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Tee, Chinos, Sneakers, Rose}));
 }
@@ -298,9 +377,9 @@ TEST(aSecondPressKeepsTheTrousersOn) {
     test::start();
     Town town;
     town.wardrobe.name(Chinos, "Chinos", "Beige");
-    test::choose("Bottoms & dresses");
-    test::choose("Trousers");
-    CHECK(test::choose("Chinos"));
+    rows::choose("Bottoms & dresses");
+    rows::choose("Trousers");
+    CHECK(rows::choose("Chinos"));
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Cap, Tee, Chinos, Sneakers}));
 }
@@ -308,26 +387,35 @@ TEST(aSecondPressKeepsTheTrousersOn) {
 TEST(takesThingsOff) {
     test::start();
     const Town town;
-    test::choose("Take off");
+    rows::choose("Take off");
     CHECK(test::shows("Baseball cap"));
-    test::choose("Baseball cap");
+    rows::choose("Baseball cap");
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Tee, Chinos, Sneakers}));
     test::press(buttons::circle);
-    test::choose("Undo last change");
+    rows::choose("Undo last change");
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Cap, Tee, Chinos, Sneakers}));
+}
+
+/* Moves from the last row to the first outfit, and does what Left and Right lead to. */
+static void useAct(uint32_t direction, int32_t presses) {
+    CHECK(rows::select("Save the outfit I have now"));
+    test::press(buttons::padUp);
+    for (int32_t i = 0; i < presses; i++) {
+        test::press(direction);
+    }
+    test::press(buttons::cross);
 }
 
 TEST(savesAnOutfit) {
     test::start();
     Town town;
-    CHECK(test::shows("Empty"));
-    test::choose("Save current outfit here");
+    rows::choose("Save the outfit I have now");
     test::frame();
-    CHECK(test::shows("For men, 4 pieces"));
+    CHECK(test::shows("Outfit 1 (for men, 4 pieces)"));
     town.wardrobe.wear({Vest, Shorts, Sneakers});
-    test::choose("Wear saved outfit");
+    CHECK(rows::choose("Outfit 1 (for men, 4 pieces)"));
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Cap, Tee, Chinos, Sneakers}));
 }
@@ -336,11 +424,11 @@ TEST(putsAScarfOnAndTakesItOff) {
     test::start();
     using Town = TownWithScarf;
     const Town town;
-    test::choose("Accessories");
-    test::choose("Red scarf");
+    rows::choose("Accessories");
+    rows::choose("Red scarf");
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Town::blouse, Town::slacks, Town::scarf}));
-    test::choose("Red scarf");
+    rows::choose("Red scarf");
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Town::blouse, Town::slacks}));
 }
@@ -350,11 +438,11 @@ TEST(savesAScarfWithAnOutfit) {
     using Town = TownWithScarf;
     Town town;
     town.wardrobe.wear({Town::blouse, Town::slacks, Town::scarf});
-    test::choose("Save current outfit here");
+    rows::choose("Save the outfit I have now");
     test::frame();
-    CHECK(test::shows("For women, 3 pieces"));
+    CHECK(test::shows("Outfit 1 (for women, 3 pieces)"));
     town.wardrobe.wear({Town::blouse, Town::slacks});
-    test::choose("Wear saved outfit");
+    CHECK(rows::choose("Outfit 1 (for women, 3 pieces)"));
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Town::blouse, Town::slacks, Town::scarf}));
 }
@@ -363,13 +451,13 @@ TEST(offersAScarfOnlyWhereItFits) {
     test::start();
     {
         const TownWithScarf town(FakeWardrobe::men);
-        test::choose("Accessories");
+        rows::choose("Accessories");
         CHECK(test::shows("Watches"));
         CHECK(!test::shows("From an outfit of the story"));
     }
     test::start();
     const TownWithScarf town(FakeWardrobe::women, false);
-    test::choose("Accessories");
+    rows::choose("Accessories");
     CHECK(test::shows("Watches"));
     CHECK(!test::shows("Red scarf"));
 }
@@ -381,8 +469,8 @@ TEST(takesOffTheScarfOfAStoryOutfit) {
     Town town;
     town.wardrobe.add(storyShirt, ClothesSlot::Shirts);
     town.wardrobe.wear({storyShirt, Town::scarf});
-    test::choose("Accessories");
-    test::choose("Red scarf");
+    rows::choose("Accessories");
+    rows::choose("Red scarf");
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({storyShirt}));
 }
@@ -428,7 +516,7 @@ TEST(leavesTheClothesAloneWithoutALender) {
     town.wardrobe.canLend = false;
     Town::pickFirstTie();
     test::frames(310);
-    CHECK_EQUAL(test::game.help, "It did not load. Try again.");
+    CHECK_EQUAL(test::game.message, "It did not load. Try again.");
     CHECK(town.wardrobe.worn() == town.plain);
     CHECK_EQUAL(town.wardrobe.lent(), 0);
     Town::settle();
@@ -439,7 +527,7 @@ TEST(leavesTheClothesAloneWithoutALender) {
     waitForChange();
     test::press(buttons::padRight);
     waitForChange();
-    CHECK_EQUAL(test::game.help, "The game does not have this one.");
+    CHECK_EQUAL(test::game.message, "The game does not have this one.");
     CHECK(town.wardrobe.worn() == town.plain);
     Town::settle();
     CHECK(test::shows(">None<"));
@@ -476,15 +564,15 @@ TEST(wearsATieUnderAJacket) {
     CHECK_EQUAL(town.wardrobe.styleOf(Town::dark), Town::underJacket);
 
     test::press(buttons::circle);
-    test::choose("Tops");
-    test::choose("Jackets");
-    test::choose("None");
+    rows::choose("Tops");
+    rows::choose("Jackets");
+    rows::choose("None");
     waitForChange();
     CHECK(town.wardrobe.worn() == town.withDark);
     CHECK_EQUAL(town.wardrobe.styleOf(Town::dark), Town::overShirt);
 
     /* A jacket from the shops is worn in the usual way, over a T-shirt. */
-    CHECK(test::choose("Suit jacket"));
+    CHECK(rows::choose("Suit jacket"));
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Tee, Town::slacks, Town::jacket, Town::dark}));
     CHECK_EQUAL(town.wardrobe.styleOf(Town::jacket), Town::usual);
@@ -498,9 +586,9 @@ TEST(keepsATieInASavedOutfitAfterARestart) {
     Town::pickFirstTie();
     waitForChange();
     test::press(buttons::circle);
-    test::choose("Save current outfit here");
+    rows::choose("Save the outfit I have now");
     test::frame();
-    CHECK(test::shows("For men, 3 pieces"));
+    CHECK(test::shows("Outfit 1 (for men, 3 pieces)"));
     town.wardrobe.wear(town.plain);
     Town::settle();
     CHECK_EQUAL(town.wardrobe.lent(), 0);
@@ -510,7 +598,7 @@ TEST(keepsATieInASavedOutfitAfterARestart) {
 
     test::start(saved.c_str());
     const Town later;
-    test::choose("Wear saved outfit");
+    CHECK(rows::choose("Outfit 1 (for men, 3 pieces)"));
     waitForChange();
     CHECK(later.wardrobe.worn() == later.withDark);
     CHECK_EQUAL(later.wardrobe.styleOf(Town::dark), Town::overShirt);
@@ -524,16 +612,16 @@ TEST(aSavedOutfitWaitsAsAWhole) {
     Town::pickFirstTie();
     waitForChange();
     test::press(buttons::circle);
-    test::choose("Save current outfit here");
+    rows::choose("Save the outfit I have now");
     const Ids other = {Town::slacks, Town::jacket};
     town.wardrobe.wear(other);
     Town::settle();
     town.wardrobe.canLend = false;
-    test::choose("Wear saved outfit");
+    CHECK(rows::choose("Outfit 1 (for men, 3 pieces)"));
     test::frames(100);
     CHECK(town.wardrobe.worn() == other);
     test::frames(210);
-    CHECK_EQUAL(test::game.help, "It did not load. Try again.");
+    CHECK_EQUAL(test::game.message, "It did not load. Try again.");
     CHECK(town.wardrobe.worn() == other);
     CHECK_EQUAL(town.wardrobe.lent(), 0);
 }
@@ -548,7 +636,7 @@ TEST(bringsATieBackWithUndo) {
     Town::settle();
     CHECK_EQUAL(town.wardrobe.lent(), 0);
     test::press(buttons::circle);
-    test::choose("Undo last change");
+    rows::choose("Undo last change");
     waitForChange();
     CHECK(town.wardrobe.worn() == town.withDark);
     CHECK_EQUAL(town.wardrobe.lent(), 1);
@@ -557,9 +645,9 @@ TEST(bringsATieBackWithUndo) {
 TEST(undoesNothingForSomebodyElse) {
     test::start();
     const Town town;
-    CHECK(test::choose("Hats, masks & glasses"));
-    CHECK(test::choose("Hats"));
-    CHECK(test::choose("None"));
+    CHECK(rows::choose("Hats, masks & glasses"));
+    CHECK(rows::choose("Hats"));
+    CHECK(rows::choose("None"));
     waitForChange();
     test::press(buttons::circle);
     test::press(buttons::circle);
@@ -567,8 +655,8 @@ TEST(undoesNothingForSomebodyElse) {
     test::put(
         addresses::entityObject,
         +[](const Handle * /*entity*/) { return reinterpret_cast<uintptr_t>(fake::playerObject); });
-    CHECK(test::choose("Undo last change"));
-    CHECK_EQUAL(test::game.help, "There is nothing to undo.");
+    CHECK(rows::choose("Undo last change"));
+    CHECK_EQUAL(test::game.message, "There is nothing to undo.");
 }
 
 TEST(locksAnOutfitWithATie) {
@@ -578,7 +666,7 @@ TEST(locksAnOutfitWithATie) {
     Town::pickFirstTie();
     waitForChange();
     test::press(buttons::circle);
-    test::choose("Lock outfit");
+    rows::choose("Lock outfit");
     test::frames(120);
     town.wardrobe.wear(town.plain);
     town.wardrobe.canLend = false; /* a slow one */
@@ -589,14 +677,14 @@ TEST(locksAnOutfitWithATie) {
     CHECK_EQUAL(town.wardrobe.lent(), 1);
 
     /* The lock does not bring back what the user takes off. */
-    test::choose("Accessories");
-    CHECK(test::select("Tie"));
+    rows::choose("Accessories");
+    CHECK(rows::select("Tie"));
     test::press(buttons::padLeft);
     test::frames(300);
     CHECK(town.wardrobe.worn() == town.plain);
     CHECK_EQUAL(town.wardrobe.lent(), 0);
     test::press(buttons::circle);
-    test::choose("Lock outfit");
+    rows::choose("Lock outfit");
 }
 
 TEST(leavesNoTieBehindForSomebodyElse) {
@@ -641,11 +729,11 @@ TEST(disablingAllModsTakesALentTieOff) {
     test::start();
     using Town = TownWithLenders;
     const Town town;
-    test::choose("Save current outfit here"); /* the page with the tie is not in the menu any more then */
+    rows::choose("Save the outfit I have now"); /* the page with the tie is not in the menu any more then */
     Town::pickFirstTie();
     waitForChange();
     test::press(buttons::circle);
-    test::choose("Tops");
+    rows::choose("Tops");
     switchAllOff();
     Town::settle();
     CHECK(town.wardrobe.worn() == town.plain);
@@ -664,7 +752,7 @@ TEST(disablingAllModsLeavesTheTieOfAnOutfitOfTheGame) {
     const Ids own = {Town::blouse, Town::slacks, ownTie};
     town.wardrobe.wear(own);
     test::putRest(needs<outfitNeeds>);
-    test::choose("Accessories");
+    rows::choose("Accessories");
     CHECK(test::shows(">Navy, checked<"));
     switchAllOff();
     test::frames(100);
@@ -687,7 +775,7 @@ TEST(givesATieBackBeforeAnotherBuildTakesOver) {
 TEST(offersTheTiesOfMenOnlyToMen) {
     test::start();
     const TownWithLenders town(FakeWardrobe::women);
-    test::choose("Accessories");
+    rows::choose("Accessories");
     CHECK(test::shows("Watches"));
     CHECK(!test::shows("Tie"));
 }
@@ -696,33 +784,31 @@ TEST(namesAnOutfit) {
     test::start();
     const Town town;
     fake::Keyboard::use();
-    test::choose("Save current outfit here");
-    test::choose("Name this slot");
+    rows::choose("Save the outfit I have now");
+    useAct(buttons::padRight, 2);
     fake::Keyboard::confirm("Work clothes");
     CHECK(test::shows(">Work clothes<"));
-    test::choose("Clear this slot");
-    test::choose("Clear this slot"); /* the first press only asks */
-    test::choose("Save current outfit here");
+    useAct(buttons::padLeft, 1);
+    CHECK(test::shows(">Work clothes is gone for good.<"));
+    CHECK(test::choose("Yes"));
+    CHECK_EQUAL(test::game.message, "It is deleted.");
+    rows::choose("Save the outfit I have now");
     test::frame();
-    CHECK(test::shows("For men, 4 pieces"));
+    CHECK(test::shows("Outfit 1 (for men, 4 pieces)"));
 }
 
 TEST(aSavedOutfitOnAHotkeyStaysWithItsSlot) {
     test::start();
     Town town;
-    CHECK(test::select("Slot"));
-    test::press(buttons::padRight);
-    test::choose("Save current outfit here");
-    test::select("Wear saved outfit");
+    rows::choose("Save the outfit I have now");
+    rows::choose("Save the outfit I have now");
+    CHECK(rows::select("Outfit 2 (for men, 4 pieces)"));
     test::press(buttons::triangle);
     test::frame();
-    CHECK(test::shows(">Add to: For men, 4 pieces<"));
-    CHECK(test::choose("Hotkey"));
-    CHECK(test::choose("Square"));
-    CHECK(findHotkey(RowPath("player_model_menu/wardrobe_menu/all_saved_outfits/slot_2")) >= 0);
-    test::press(buttons::circle);
-    test::select("Slot");
-    test::press(buttons::padLeft); /* an empty one */
+    CHECK(test::shows(">Add to: Outfit 2 (for men, 4 pieces)<"));
+    CHECK(rows::choose("Hotkey"));
+    CHECK(rows::choose("Square"));
+    CHECK(findHotkey(RowPath("clothes_looks/my_outfits/slot_2")) >= 0);
     test::press(test::openCombo);
     CHECK(!isMenuOpen());
 
@@ -737,14 +823,12 @@ TEST(aSavedOutfitOnAHotkeyStaysWithItsSlot) {
     CHECK(town.wardrobe.worn() == Ids({Cap, Tee, Chinos, Sneakers}));
 
     test::openMenu();
-    test::select("Slot");
-    test::press(buttons::padRight);
-    test::choose("Clear this slot");
-    test::choose("Clear this slot"); /* the first press only asks */
+    useAct(buttons::padLeft, 1);
+    CHECK(test::choose("Yes"));
     test::press(test::openCombo);
     town.wardrobe.wear({Vest, Shorts, Sneakers});
     pressHotkey();
-    CHECK_EQUAL(test::game.help, "This slot is empty.");
+    CHECK_EQUAL(test::game.message, "This slot is empty.");
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Vest, Shorts, Sneakers}));
 }
@@ -752,29 +836,29 @@ TEST(aSavedOutfitOnAHotkeyStaysWithItsSlot) {
 TEST(asksBeforeAnOutfitIsLost) {
     test::start();
     Town town;
-    test::choose("Save current outfit here");
+    rows::choose("Save the outfit I have now");
     town.wardrobe.wear({Vest, Sneakers});
-    test::choose("Save current outfit here");
-    CHECK(test::game.help.find("Press again to replace") != std::string::npos);
-    CHECK(test::shows("For men, 4 pieces"));
-    test::choose("Save current outfit here");
+    useAct(buttons::padRight, 1);
+    CHECK(test::shows(">Replace what is saved here?<"));
+    CHECK(test::shows("Outfit 1 (for men, 4 pieces) is gone for good."));
+    CHECK(test::choose("Yes"));
     test::frame();
-    CHECK(test::shows("For men, 2 pieces"));
-    test::choose("Clear this slot");
-    test::choose("Clear this slot");
+    CHECK(test::shows("Outfit 1 (for men, 2 pieces)"));
+    useAct(buttons::padLeft, 1);
+    CHECK(test::choose("Yes"));
     test::frame();
-    CHECK(test::shows("Empty"));
+    CHECK(!test::shows("Outfit 1"));
 }
 
 TEST(keepsAnOutfitOn) {
     test::start();
     Town town;
-    test::choose("Lock outfit");
+    rows::choose("Lock outfit");
     test::frames(120);
     town.wardrobe.wear({Vest, Shorts, Sneakers});
     test::frames(120);
     CHECK(town.wardrobe.worn() == Ids({Cap, Tee, Chinos, Sneakers}));
-    test::choose("Lock outfit");
+    rows::choose("Lock outfit");
 }
 
 TEST(changesClothesEveryFewSeconds) {
@@ -793,7 +877,7 @@ TEST(changesClothesEveryFewSeconds) {
     test::put(values::archetypeModel, modelField);
     const Ids own = {Beret, Vest, Shorts, Sneakers};
     town.wardrobe.wear(own);
-    CHECK(test::select("Random outfit every"));
+    CHECK(rows::select("Random outfit every"));
     test::press(buttons::padRight);
     bool hasChanged = false;
     for (int32_t i = 0; i < 10; i++) {
@@ -817,11 +901,11 @@ TEST(changesClothesEveryFewSeconds) {
 TEST(picksClothesWhileTheOutfitIsLocked) {
     test::start();
     const Town town;
-    test::choose("Lock outfit");
-    test::choose("Hats, masks & glasses");
-    test::choose("Hats");
+    rows::choose("Lock outfit");
+    rows::choose("Hats, masks & glasses");
+    rows::choose("Hats");
     test::frames(120);
-    CHECK(test::select("Baseball cap"));
+    CHECK(rows::select("Baseball cap"));
     test::press(buttons::padRight);
     waitForChange();
     CHECK(town.wardrobe.worn() == Ids({Beret, Tee, Chinos, Sneakers}));
@@ -829,5 +913,5 @@ TEST(picksClothesWhileTheOutfitIsLocked) {
     CHECK(town.wardrobe.worn() == Ids({Beret, Tee, Chinos, Sneakers}));
     test::press(buttons::circle);
     test::press(buttons::circle);
-    test::choose("Lock outfit");
+    rows::choose("Lock outfit");
 }

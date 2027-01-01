@@ -63,7 +63,10 @@ struct Icon {
     uint32_t back = 0;    /* another texture to draw behind it, such as a round badge, or 0 */
 };
 
-enum class ItemKind : uint8_t { Section, Action, Toggle, Number, Decimal, Choice, Submenu, Info };
+/* What a switch shows. Only a ToggleGroup can be partly on. */
+enum class SwitchState : uint8_t { Off, Partial, On };
+
+enum class ItemKind : uint8_t { Section, Action, Toggle, ToggleGroup, Number, Decimal, Choice, Submenu, Info, Color };
 
 /* Writes a text for an item. A function or a lambda without captures, which may ask for the item. */
 class TextFunction {
@@ -91,6 +94,8 @@ class TextFunction {
         }
     }
 
+    friend constexpr bool operator==(const TextFunction &a, const TextFunction &b) = default;
+
   private:
     Plain plain_ = nullptr;
     WithItem withItem_ = nullptr;
@@ -101,6 +106,12 @@ class Item {
   public:
     using WriteText = void (*)(TextWriter &out);
     using ReadColor = uint32_t (*)(const Item &item);
+    using IsShown = bool (*)();
+    using IsThere = bool (*)(const Item &item);
+    using IsChecked = bool (*)(const Item &item);
+    using HasDot = bool (*)(const Item &item);
+    using WhyNot = const char *(*)();
+    using Switches = List<bool *const>;
 
     struct NumberValue {
         int32_t *value;
@@ -138,6 +149,22 @@ class Item {
         return item;
     }
 
+    /* Puts a green check mark in the place of its icon while the function says yes, such as for what the player already
+     * has. It is only asked for rows in sight, but in every frame. */
+    [[nodiscard]] constexpr Item checkedWhile(IsChecked function) const {
+        Item item = *this;
+        item.isChecked_ = function;
+        return item;
+    }
+
+    /* Puts a dot at its right end, before the control, while the function says yes: for something new that the player
+     * should look at, and for the rows that lead there. It is only asked for rows in sight, but in every frame. */
+    [[nodiscard]] constexpr Item dotWhile(HasDot function) const {
+        Item item = *this;
+        item.hasDot_ = function;
+        return item;
+    }
+
     /* Shows a sample of a color on the row, 0xRRGGBB. */
     [[nodiscard]] constexpr Item color(uint32_t sample) const {
         Item item = *this;
@@ -158,9 +185,10 @@ class Item {
 
     /* Says what it does, in a sentence that is shown under the menu while the item is selected. It has room for two
      * lines, about 90 characters. */
-    [[nodiscard]] constexpr Item about(const char *explanation) const {
+    [[nodiscard]] constexpr Item about(RowText explanation) const {
         Item item = *this;
-        item.explanation_ = explanation;
+        item.explanation_ = explanation.text();
+        item.explanationKind_ = explanation.kind();
         return item;
     }
 
@@ -186,8 +214,9 @@ class Item {
         return item;
     }
 
-    /* For a submenu: a short text beside its arrow, such as what is chosen on its page. `write` is only called for rows
-     * in sight, but in every frame. */
+    /* For a submenu: a short text beside its arrow, such as what is chosen on its page. For a number or a color: a text
+     * in place of it and its unit, such as "Off" for 0. `write` is only called for rows in sight, but in every frame.
+     */
     [[nodiscard]] constexpr Item shows(TextFunction write) const {
         Item item = *this;
         item.shown_ = write;
@@ -195,9 +224,10 @@ class Item {
     }
 
     /* The same item with another label. */
-    [[nodiscard]] constexpr Item named(const char *label) const {
+    [[nodiscard]] constexpr Item named(RowText label) const {
         Item item = *this;
-        item.label_ = label;
+        item.label_ = label.text();
+        item.labelKind_ = label.kind();
         return item;
     }
 
@@ -220,9 +250,17 @@ class Item {
     /* For an item that uses what is chosen on its page, such as a slot. The player who adds it to something (see
      * shortcuts.hpp) gets another one in its place, which stays with what is chosen now. `write` writes the way there
      * from the item's page, such as "all_slots/slot_3". */
-    [[nodiscard]] constexpr Item addedAs(WriteText write) const {
+    [[nodiscard]] constexpr Item addedAs(TextFunction write) const {
         Item item = *this;
         item.addedAs_ = write;
+        return item;
+    }
+
+    /* For an item that does the same as another one in its own place, such as what was used last from a list. A search
+     * only finds that one, and the player adds it in place of this. `write` writes the way there, as for addedAs(). */
+    [[nodiscard]] constexpr Item copyOf(TextFunction write) const {
+        Item item = addedAs(write);
+        item.isCopy_ = true;
         return item;
     }
 
@@ -240,18 +278,68 @@ class Item {
         return item;
     }
 
-    /* Disables the item while this switch is on, for one that would do nothing then. That is for the menu only: a
-     * search, a hotkey and other programs still reach it. */
-    [[nodiscard]] constexpr Item disabledWhile(const bool &isOn) const {
+    /* Disables the item while this switch is on, for one that would do nothing then. That is for the menu and for other
+     * programs: a search and a hotkey still reach it. Who presses it is told the reason. */
+    [[nodiscard]] constexpr Item disabledWhile(const bool &isOn, const char *reason = nullptr) const {
         Item item = *this;
         item.disabledWhile_ = &isOn;
+        item.disabledReason_ = reason;
+        return item;
+    }
+
+    /* The same with a function that returns the reason, or nullptr while the item can be used. For one that depends on
+     * the game, or that has several reasons. It is asked in every frame, so it only returns what is known already. */
+    template <typename Function>
+        requires requires(Function function) { static_cast<WhyNot>(function); }
+    [[nodiscard]] constexpr Item disabledFor(Function function) const {
+        Item item = *this;
+        item.whyNot_ = function;
+        return item;
+    }
+
+    /* For a row that belongs to a switch above it: it is only shown while that is on, a step further to the right. A
+     * search, a hotkey, a pin and other programs still reach it. */
+    [[nodiscard]] constexpr Item partOf(const bool &isOn) const {
+        Item item = *this;
+        item.partOf_ = &isOn;
+        return item;
+    }
+
+    /* The same for what is not a switch, such as one name of a choice. The function is asked in every frame. */
+    template <typename Function>
+        requires requires(Function function) { static_cast<IsShown>(function); }
+    [[nodiscard]] constexpr Item partOf(Function function) const {
+        Item item = *this;
+        item.isShown_ = function;
+        return item;
+    }
+
+    /* For a row that is only there some of the time, but belongs to no other row, so it stands where all others do. */
+    template <typename Function>
+        requires requires(Function function) { static_cast<IsShown>(function); }
+    [[nodiscard]] constexpr Item shownWhile(Function function) const {
+        Item item = *this;
+        item.isShown_ = function;
+        item.standsAlone_ = true;
+        return item;
+    }
+
+    /* Leaves the row out while the function says no, such as for a slot with nothing in it. So a page can keep the same
+     * rows whatever it has to show. The function is asked in every frame. A search leaves the row out too. */
+    [[nodiscard]] constexpr Item thereWhile(IsThere function) const {
+        Item item = *this;
+        item.isThere_ = function;
         return item;
     }
 
     [[nodiscard]] constexpr const char *label() const { return label_; }
 
+    /* The same, with what is known about it. */
+    [[nodiscard]] constexpr RowText labelText() const { return {label_, labelKind_}; }
+
     /* What about() got, or nullptr. */
     [[nodiscard]] constexpr const char *explanation() const { return explanation_; }
+    [[nodiscard]] constexpr RowText explanationText() const { return {explanation_, explanationKind_}; }
 
     /* What id() got, or nullptr. */
     [[nodiscard]] constexpr const char *fixedId() const { return id_; }
@@ -259,8 +347,11 @@ class Item {
     /* What foundBy() got, or nullptr. */
     [[nodiscard]] constexpr const char *searchWords() const { return searchWords_; }
 
-    /* What addedAs() got, or nullptr. */
-    [[nodiscard]] constexpr WriteText addedItem() const { return addedAs_; }
+    /* What addedAs() or copyOf() got, or nullptr. */
+    [[nodiscard]] constexpr TextFunction addedItem() const { return addedAs_; }
+
+    /* Whether copyOf() made it a copy. */
+    [[nodiscard]] constexpr bool isCopy() const { return isCopy_; }
 
     /* What shows() got, or nullptr. */
     [[nodiscard]] constexpr TextFunction shownText() const { return shown_; }
@@ -276,104 +367,209 @@ class Item {
     /* The icon for the current value. */
     [[nodiscard]] Icon currentIcon() const;
 
+    /* Whether it has an icon for some value or a check mark at times, and whether that has a color of its own. */
+    [[nodiscard]] constexpr bool hasIcon() const {
+        return icon_.texture != 0 || isChecked_ || (kind_ == ItemKind::Choice && choice_.icons);
+    }
+    [[nodiscard]] constexpr bool hasColoredIcon() const {
+        return isChecked_ || (icon_.texture != 0 && icon_.color != 0);
+    }
+
+    /* What the function that dotWhile() got says. */
+    [[nodiscard]] bool hasDot() const { return hasDot_ && hasDot_(*this); }
+
     /* The color of its sample, or noColor. */
-    [[nodiscard]] uint32_t currentColor() const { return readColor_ ? readColor_(*this) : color_; }
+    [[nodiscard]] uint32_t currentColor() const {
+        if (readColor_) {
+            return readColor_(*this);
+        }
+        return kind_ == ItemKind::Color ? *pickedColor_ : color_;
+    }
 
     /* False for one that the running game version has no offsets for. */
     [[nodiscard]] bool isAvailable() const { return areKnown(needs_); }
 
-    /* Whether the switch that disabledWhile() got is on. */
-    [[nodiscard]] constexpr bool isDisabled() const { return disabledWhile_ && *disabledWhile_; }
+    /* Whether the switch that disabledWhile() got is on, or disabledFor() has a reason. */
+    [[nodiscard]] constexpr bool isDisabled() const {
+        return (disabledWhile_ && *disabledWhile_) || (whyNot_ && whyNot_());
+    }
+
+    /* Whether partOf() made it a part of another row, and whether it is hidden now, for that, by shownWhile() or by
+     * thereWhile(). */
+    [[nodiscard]] constexpr bool isPart() const { return partOf_ || (isShown_ && !standsAlone_); }
+    [[nodiscard]] constexpr bool isHidden() const {
+        return (partOf_ && !*partOf_) || (isShown_ && !isShown_()) || !isThere();
+    }
+
+    /* What the function that thereWhile() got says. */
+    [[nodiscard]] constexpr bool isThere() const { return !isThere_ || isThere_(*this); }
+
+    /* What disabledWhile() got, or what the function of disabledFor() says now, or nullptr. */
+    [[nodiscard]] constexpr const char *disabledReason() const { return whyNot_ ? whyNot_() : disabledReason_; }
 
     /* Whether the player can use it in the menu now. */
     [[nodiscard]] bool isUsable() const { return isAvailable() && !isDisabled(); }
 
+    /* A Toggle or a ToggleGroup. The next two are for these. */
+    [[nodiscard]] constexpr bool isSwitch() const {
+        return kind_ == ItemKind::Toggle || kind_ == ItemKind::ToggleGroup;
+    }
+
+    [[nodiscard]] constexpr SwitchState switchState() const {
+        if (kind_ == ItemKind::Toggle) {
+            return *toggle_ ? SwitchState::On : SwitchState::Off;
+        }
+        int32_t on = 0;
+        for (const bool *each : switches_) {
+            on += *each ? 1 : 0;
+        }
+        if (on == 0) {
+            return SwitchState::Off;
+        }
+        return on == switches_.size() ? SwitchState::On : SwitchState::Partial;
+    }
+
+    constexpr void switchTo(bool isOn) const {
+        if (kind_ == ItemKind::Toggle) {
+            *toggle_ = isOn;
+            return;
+        }
+        for (bool *each : switches_) {
+            *each = isOn;
+        }
+    }
+
     /* What it holds, for the kinds that have it. */
     [[nodiscard]] constexpr const ItemFunction &action() const { return action_; }
     [[nodiscard]] constexpr bool &toggle() const { return *toggle_; }
+    [[nodiscard]] constexpr const Switches &switches() const { return switches_; }
     [[nodiscard]] constexpr const NumberValue &number() const { return number_; }
     [[nodiscard]] constexpr const DecimalValue &decimal() const { return decimal_; }
     [[nodiscard]] constexpr const ChoiceValue &choice() const { return choice_; }
     [[nodiscard]] constexpr const Page &page() const { return *page_; }
     [[nodiscard]] constexpr WriteText text() const { return text_; }
+    [[nodiscard]] constexpr uint32_t &pickedColor() const { return *pickedColor_; }
     [[nodiscard]] constexpr const ItemFunction &changeFunction() const { return onChange_; }
     [[nodiscard]] constexpr const ItemFunction &confirmFunction() const { return onConfirm_; }
 
   protected:
-    constexpr Item(const char *label, ItemKind kind) : label_(label), kind_(kind) {}
-    constexpr Item(const char *label, ItemFunction run) : label_(label), kind_(ItemKind::Action), action_(run) {}
-    constexpr Item(const char *label, bool *value) : label_(label), kind_(ItemKind::Toggle), toggle_(value) {}
-    constexpr Item(const char *label, NumberValue value) : label_(label), kind_(ItemKind::Number), number_(value) {}
-    constexpr Item(const char *label, DecimalValue value) : label_(label), kind_(ItemKind::Decimal), decimal_(value) {}
-    constexpr Item(const char *label, ChoiceValue value) : label_(label), kind_(ItemKind::Choice), choice_(value) {}
-    constexpr Item(const char *label, const Page *page) : label_(label), kind_(ItemKind::Submenu), page_(page) {}
-    constexpr Item(const char *label, WriteText text) : label_(label), kind_(ItemKind::Info), text_(text) {}
+    constexpr Item(RowText label, ItemKind kind) : label_(label.text()), labelKind_(label.kind()), kind_(kind) {}
+    constexpr Item(RowText label, ItemFunction run)
+        : label_(label.text()), labelKind_(label.kind()), kind_(ItemKind::Action), action_(run) {}
+    constexpr Item(RowText label, bool *value)
+        : label_(label.text()), labelKind_(label.kind()), kind_(ItemKind::Toggle), toggle_(value) {}
+    constexpr Item(RowText label, Switches switches)
+        : label_(label.text()), labelKind_(label.kind()), kind_(ItemKind::ToggleGroup), switches_(switches) {}
+    constexpr Item(RowText label, NumberValue value)
+        : label_(label.text()), labelKind_(label.kind()), kind_(ItemKind::Number), number_(value) {}
+    constexpr Item(RowText label, DecimalValue value)
+        : label_(label.text()), labelKind_(label.kind()), kind_(ItemKind::Decimal), decimal_(value) {}
+    constexpr Item(RowText label, ChoiceValue value)
+        : label_(label.text()), labelKind_(label.kind()), kind_(ItemKind::Choice), choice_(value) {}
+    constexpr Item(RowText label, const Page *page)
+        : label_(label.text()), labelKind_(label.kind()), kind_(ItemKind::Submenu), page_(page) {}
+    constexpr Item(RowText label, WriteText text)
+        : label_(label.text()), labelKind_(label.kind()), kind_(ItemKind::Info), text_(text) {}
+    constexpr Item(RowText label, uint32_t *color)
+        : label_(label.text()), labelKind_(label.kind()), kind_(ItemKind::Color), pickedColor_(color) {}
 
   private:
     const char *label_ = "";
     const char *explanation_ = nullptr;
     const char *id_ = nullptr;
     const char *searchWords_ = nullptr;
-    WriteText addedAs_ = nullptr;
+    TextFunction addedAs_;
     TextFunction shown_;
+    RowText::Kind labelKind_ = RowText::Kind::Menu;
+    RowText::Kind explanationKind_ = RowText::Kind::Menu;
     ItemKind kind_ = ItemKind::Section;
     bool showsPosition_ = true;
+    bool standsAlone_ = false;
+    bool isCopy_ = false;
     uint32_t color_ = noColor;
-    ReadColor readColor_ = nullptr;
     Icon icon_;
+    ReadColor readColor_ = nullptr;
     ItemFunction onChange_;
     ItemFunction onConfirm_;
     const void *context_ = nullptr;
     const OffsetId *needs_ = nullptr;
     const bool *disabledWhile_ = nullptr;
+    const char *disabledReason_ = nullptr;
+    WhyNot whyNot_ = nullptr;
+    const bool *partOf_ = nullptr;
+    IsShown isShown_ = nullptr;
+    IsThere isThere_ = nullptr;
+    IsChecked isChecked_ = nullptr;
+    HasDot hasDot_ = nullptr;
     union {
         ItemFunction action_ = {};
         bool *toggle_;
+        Switches switches_;
         NumberValue number_;
         DecimalValue decimal_;
         ChoiceValue choice_;
         const Page *page_;
         WriteText text_;
+        uint32_t *pickedColor_;
     };
 };
 
 /* A heading above the items that follow it. */
 struct Section : Item {
-    explicit constexpr Section(const char *label) : Item(label, ItemKind::Section) {}
+    explicit constexpr Section(RowText label) : Item(label, ItemKind::Section) {}
 };
 
 /* Runs a function. */
 struct Action : Item {
-    constexpr Action(const char *label, ItemFunction run) : Item(label, run) {}
+    constexpr Action(RowText label, ItemFunction run) : Item(label, run) {}
 };
 
 /* Turns a bool on and off. */
 struct Toggle : Item {
-    constexpr Toggle(const char *label, bool &value) : Item(label, &value) {}
+    constexpr Toggle(RowText label, bool &value) : Item(label, &value) {}
+};
+
+/* One switch for several others, which have rows of their own. It is on when all of them are, off when none is, and
+ * "Partial" in between. The player turns all of them on with it, or all of them off when all are on. Only its own
+ * onChange() is called then, not theirs.
+ *
+ *     constexpr bool *const lamps[] = {&frontLamp, &rearLamp};
+ *     ToggleGroup("All lamps", lamps),
+ */
+struct ToggleGroup : Item {
+    constexpr ToggleGroup(RowText label, Switches switches) : Item(label, switches) {}
 };
 
 /* Changes a number within a range. The unit is shown after it. */
 struct Number : Item {
-    constexpr Number(const char *label, int32_t &value, const IntRange &range, const char *unit = "")
+    constexpr Number(RowText label, int32_t &value, const IntRange &range, const char *unit = "")
         : Item(label, NumberValue{.value = &value, .range = &range, .unit = unit}) {}
-    constexpr Number(const char *label, float &value, const FloatRange &range, const char *unit = "")
+    constexpr Number(RowText label, float &value, const FloatRange &range, const char *unit = "")
         : Item(label, DecimalValue{.value = &value, .range = &range, .unit = unit}) {}
 };
 
-/* Picks one name from a list that ends with nullptr, and stores its index. */
+/* Picks one name from a list that ends with nullptr, and stores its index. For names that are not texts of the menu,
+ * give it Names::asTheyAre(list). */
 struct Choice : Item {
-    constexpr Choice(const char *label, int32_t &index, Names names)
+    constexpr Choice(RowText label, int32_t &index, Names names)
         : Item(label, ChoiceValue{.index = &index, .names = names}) {}
 };
 
 /* Opens another page. */
 struct Submenu : Item {
-    constexpr Submenu(const char *label, const Page &page) : Item(label, &page) {}
+    constexpr Submenu(RowText label, const Page &page) : Item(label, &page) {}
 };
 
 /* Shows a text that a function writes: Info("Version", [](TextWriter &out) { out.append(version::menu); }) */
 struct Info : Item {
-    constexpr Info(const char *label, WriteText write) : Item(label, write) {}
+    constexpr Info(RowText label, WriteText write) : Item(label, write) {}
+};
+
+/* Any color, 0xRRGGBB, which the player picks in a panel beside the menu. The variable has each color on the way there
+ * at once, and `onChange` is called for each. When the player cancels, or the game closes the menu, it gets the old one
+ * back in the same way. */
+struct ColorPicker : Item {
+    constexpr ColorPicker(RowText label, uint32_t &color) : Item(label, &color) {}
 };
 
 /* One of the game's textures. */
@@ -383,10 +579,28 @@ struct Texture {
     bool ownShape = false; /* the one that the game's texture has, instead of these two */
 };
 
+/* What stands under the picture of an item. */
+struct PictureFacts {
+    static constexpr int32_t mostBars = 4;
+
+    struct Bar {
+        char label[48];
+        char value[16];
+        float fill; /* 0 to 1 */
+    };
+
+    int32_t barCount = 0;
+    Bar bars[mostBars] = {};
+    char caption[96] = {}; /* the last line, or empty for the title of the page. Write it with ShownWriter */
+
+    /* Leaves it out when there is no more room. */
+    void addBar(const char *label, const char *value, float fill);
+};
+
 /* For a list that changes while the game runs, make the page and its items non-const and update them
  * in `opened`; the cursor stays within the new count. */
 struct Page {
-    const char *title = "";
+    RowText title = "";
     List<const Item> items;
 
     /* Called before the page is shown, or nullptr. */
@@ -395,6 +609,9 @@ struct Page {
     /* The picture to show beside the menu while an item is selected. nullptr for a page without
      * pictures. */
     Texture (*picture)(const Item &item) = nullptr;
+
+    /* Writes what stands under that picture, in every frame, or nullptr. */
+    void (*facts)(PictureFacts &out, const Item &item) = nullptr;
 
     /* For a page that `opened` fills with the same rows each time, such as those of a catalog. A search on a page above
      * it then finds them too, and calls `opened` again before one of them is used. */
@@ -405,14 +622,35 @@ struct Page {
      * of these two, or without `opened`. */
     bool hasFixedRows = false;
 
-    /* Writes a short text beside its name in the list of categories. */
+    /* For a page that asks what to do with something. It is shown alone in the middle of the screen, and the game
+     * nearly stands still meanwhile. */
+    bool isWindow = false;
+
+    /* Writes a short text beside its name, wherever a row leads to it. */
     void (*note)(TextWriter &out) = nullptr;
+
+    /* For a title that is put together: writes it, in place of `title`. */
+    void (*writeTitle)(TextWriter &out) = nullptr;
+
+    /* For a page with rows of others, such as what a search found: the title of the page that a row is from. It tells
+     * which section of a language file its texts are in. */
+    const char *(*home)(const Item &item) = nullptr;
 };
 
 bool isMenuOpen();
 
+/* Goes back to the page before this one, like Circle, for a page on which the player only picks something. */
+void closePage();
+
+/* The same for a page or any that was opened from it, such as the group of a catalog where the player picked an entry.
+ * Does nothing while the menu is on other pages. */
+void closePage(const Page &page);
+
 /* The row under the cursor, for a page that shows in the world what its rows stand for. nullptr while the menu is
  * closed. */
 const Item *selectedItem();
+
+/* Whether the menu is open on this page, or on one that was opened from it. */
+bool isPageOpen(const Page &page);
 
 } // namespace ol

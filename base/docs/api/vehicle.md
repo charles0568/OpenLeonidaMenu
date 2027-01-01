@@ -1,6 +1,6 @@
 # Vehicle
 
-`vehicle.hpp`, `vehicle_part.hpp`, `vehicle_list.hpp`, `vehicle_model.hpp`
+`vehicle.hpp`, `vehicle_part.hpp`, `vehicle_list.hpp`, `vehicle_model.hpp`, `vehicle_room.hpp`, `towing.hpp`
 
 Cars, boats, aircraft and trailers. A `Vehicle` is an [Entity](entity.md) that also has seats, an engine, fuel and
 parts.
@@ -28,6 +28,9 @@ constexpr Item items[] = {
 | `repair()`, `repairEngine()`, `wash()`, `explode()` | |
 | `startEngine()`, `letEngineStop()`, `setFuel(amount)` | |
 | `putOnGround()` | on its wheels |
+| `hasTrailer()`, `attachTrailer(trailer)`, `detachTrailer()` | the game lets go in its next frame |
+| `dropLoad()` | what hangs on the hook of a tow truck |
+| `Towing::of(vehicle)` | its hitch and hook in the memory of the game |
 | `partIn(slot)`, `parts(room)`, `fittingParts(room)` | what it wears, and what it can wear |
 | `fit(part)`, `takeOff(slot)`, `wear(parts)` | |
 
@@ -87,3 +90,22 @@ change while the game runs, so ask for it again instead of keeping it.
 
 `info.make` is who makes it in the game, such as `Karin`, and empty for a vehicle without one. It is the same in every
 language.
+
+## Room
+
+`vehicle_room.hpp` tells where a vehicle fits. A `VehicleSize` comes from its model, and a `VehiclePose` is how it stands
+somewhere. This moves a car three metres to its right, if nothing is there:
+
+```cpp
+void stepAside() {
+    const Vehicle vehicle = Player::current().vehicle();
+    const VehicleSize size(vehicle);
+    VehiclePose pose = size.poseOf(vehicle);
+    pose = pose.movedBy(pose.right * 3.0F);
+    if (size && findGround(pose.ground, vehicle, pose.ground) && size.fitsIn(pose, vehicle)) {
+        putVehicle(vehicle, size, pose, true);
+    }
+}
+
+constexpr Item roomItems[] = {Action("Step aside", stepAside).needs(needs<vehicleRoomNeeds>)};
+```

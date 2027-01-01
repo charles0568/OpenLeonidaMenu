@@ -93,8 +93,8 @@ uint32_t runningScript() {
     return number;
 }
 
-ScriptScope::ScriptScope() {
-    if (runningScript() != 0) {
+ScriptScope::ScriptScope(Which which) {
+    if (which == Which::Running && runningScript() != 0) {
         isOn_ = true;
         return;
     }
@@ -109,7 +109,8 @@ ScriptScope::ScriptScope() {
         return;
     }
     const uintptr_t slot = end - values::scriptVariable.get();
-    if (slotAt(slot) != 0) {
+    before_ = slotAt(slot);
+    if (before_ != 0 && which == Which::Running) {
         return;
     }
     context = {.functions = addresses::scriptContextClass.get(), .script = script, .unknown = {}};
@@ -120,13 +121,13 @@ ScriptScope::ScriptScope() {
     if (isOn_) {
         slot_ = slot;
     } else {
-        slotAt(slot) = 0;
+        slotAt(slot) = before_;
     }
 }
 
 ScriptScope::~ScriptScope() {
     if (slot_ != 0) {
-        slotAt(slot_) = 0;
+        slotAt(slot_) = before_;
     }
 }
 

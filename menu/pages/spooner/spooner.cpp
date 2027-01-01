@@ -20,29 +20,29 @@ void hold(const Entity &prop) {
 
 void appeared(const Entity &prop) {
     if (!prop) {
-        showHelp("The object did not load. Try again.");
+        showProblem("The object did not load. Try again.");
         return;
     }
-    natives::entityKeep.call(prop, true, 0);
+    prop.keep();
     hold(prop);
     placed.add(prop);
 }
 
 void deleteLastObject() {
     if (!placed.removeLast()) {
-        showHelp("Nothing to delete.");
+        showProblem("There is nothing to remove.");
     }
 }
 
 void deleteLastSpawned() {
     if (!deleteLastPed()) {
-        showHelp("Nobody to delete.");
+        showProblem("There is nobody to remove.");
     }
 }
 
 void deleteSpawnedPeds() {
     if (!deleteAllPeds()) {
-        showHelp("Nobody to delete.");
+        showProblem("There is nobody to remove.");
     }
 }
 
@@ -116,7 +116,7 @@ void openGroups(const Page & /*page*/) {
     objects.open(objectsPage);
 }
 
-Page objectsPage = {.title = "Spawn objects", .opened = openGroups, .keepsRows = true};
+Page objectsPage = {.title = "Add objects", .opened = openGroups, .keepsRows = true};
 
 constexpr Setting settings[] = {
     {"freeze_objects", isHeld, false},
@@ -125,28 +125,46 @@ constexpr Setting settings[] = {
 
 constexpr const OffsetId *removeNeeds = needs<Entity::removeNeeds>;
 
-constexpr Item items[] = {
-    Submenu("Spawn objects", objectsPage),
-    Submenu("Spawn peds & animals", pedsPage),
-    Submenu("Animals", animalsPage),
-    Submenu("Objects around me", aroundPage).about("Shows what stands within 40 m; go there, copy it or delete it"),
-    Submenu("Everything I spawned", madePage)
+constexpr Item spawnObjectItems[] = {
+    Submenu("Add objects", objectsPage)
+        .foundBy("spawn props")
+        .about("Things of the game, by group; they appear in front of you"),
+};
+
+constexpr Item spawnedThingItems[] = {
+    Submenu("Everything I added", madePage)
+        .foundBy("spawned delete")
         .needs(needs<menu::natives::entityAttached>)
-        .about("Go to each one, bring it to you or delete it"),
-    Section("Remove Entities"),
-    Action("Delete last object", deleteLastObject).needs(removeNeeds),
-    Action("Delete all objects", [] { placed.removeAll(); }).needs(removeNeeds),
-    Action("Delete last ped", deleteLastSpawned).needs(removeNeeds),
-    Action("Delete spawned peds & animals", deleteSpawnedPeds).needs(removeNeeds).about("The raining animals too"),
-    Action("Delete everything spawned", deleteEverything)
-        .needs(removeNeeds)
-        .about("All objects, people and animals; vehicles stay"),
-    Section("Settings"),
-    Toggle("Freeze spawned objects", isHeld)
+        .about("Go to each one, bring it to you or remove it"),
+    Toggle("Freeze my objects", isHeld)
+        .foundBy("spawned")
         .onChange(changeHold)
         .needs(needs<menu::natives::entityHold>)
         .about("They stay in place when something hits them"),
-    Toggle("Show spawned things on the map", isOnMap).needs(needs<mapMarkNeeds>),
+    Toggle("Show what I added on the map", isOnMap)
+        .foundBy("spawned blips")
+        .needs(needs<mapMarkNeeds>)
+        .about("A mark for each object, person and animal that you added"),
+    Action("Remove the last object", deleteLastObject)
+        .foundBy("delete spawned")
+        .needs(removeNeeds)
+        .about("The one you added last"),
+    Action("Remove all my objects", [] { placed.removeAll(); })
+        .foundBy("delete spawned")
+        .needs(removeNeeds)
+        .about("Only those that you added"),
+    Action("Remove the last person", deleteLastSpawned)
+        .foundBy("delete ped spawned")
+        .needs(removeNeeds)
+        .about("Or the last animal, if you added that later"),
+    Action("Remove my people & animals", deleteSpawnedPeds)
+        .foundBy("delete peds spawned")
+        .needs(removeNeeds)
+        .about("Those that you added, and the raining animals"),
+    Action("Remove everything I added", deleteEverything)
+        .foundBy("delete spawned")
+        .needs(removeNeeds)
+        .about("All my objects, people and animals; vehicles and bodyguards stay"),
 };
 
 } // namespace
@@ -158,10 +176,11 @@ void spawnObject(uint64_t model) {
     const Vec3 forward = player.forward();
     const Vec3 step = {.x = forward.x * distance, .y = forward.y * distance, .z = -below};
     if (!requestProp({.model = model, .position = player.position() + step, .forward = forward}, appeared)) {
-        showHelp("Wait for the last object to appear.");
+        showProblem("Wait for the last object to appear.");
     }
 }
 
 const Feature spoonerFeature = {.settings = settings, .frame = frame};
 
-const Page spoonerPage = {.title = "Object Spooner Menu", .items = items};
+const Rows spawnObjectRows = spawnObjectItems;
+const Rows spawnedThingRows = spawnedThingItems;

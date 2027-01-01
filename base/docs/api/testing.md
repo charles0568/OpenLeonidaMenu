@@ -31,6 +31,10 @@ TEST(freezesThePlayer) {
 - `recorded.hpp`: `test::Recorded<menu::natives::x>` stands in for a native and remembers how it was called.
 - `fake_entities.hpp`: `test::FakeEntities`, people, vehicles or objects to have nearby.
 
+The tests run with the number types of your computer. On the console, `uint64_t` and `size_t` are the same type, but not on
+a Mac. So a call can take another overload there than in your test. `make number-types`, a part of `make check`, finds
+such calls in the core and in your menu.
+
 `test::frames(30)` lets 30 frames go by, for what you started with the [Scheduler](scheduler.md). The clock of the fake
 game stands still. Move it with `test::game.clock += 1'000'000;`, which is a second, for a task that waits for seconds.
 It counts at most a quarter of a second for each frame, so go in smaller steps.

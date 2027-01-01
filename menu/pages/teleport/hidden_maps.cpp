@@ -126,7 +126,7 @@ void load(const Item &item) {
 
 void leave() {
     if (changes.isEmpty()) {
-        showHelp("No hidden map is loaded.");
+        showProblem("No hidden map is loaded.");
         return;
     }
     changes.putBack();
@@ -148,7 +148,7 @@ void openGroup(const Page &page) {
     const MapGroup &group = mapGroups[static_cast<int32_t>(&page - groupPages)];
     for (int32_t i = 0; i < group.count; i++) {
         const HiddenMap &map = hiddenMaps[group.first + i];
-        mapItems[i] = Action(map.name, load).with(&map).needs(mapNeeds);
+        mapItems[i] = Action(Name{map.name}, load).with(&map).needs(mapNeeds);
     }
 }
 
@@ -162,9 +162,10 @@ void openScenes(const Page & /*page*/) {
 Page scenesPage;
 
 void openGroups(const Page & /*page*/) {
-    items[0] = Action("Unload / back", leave)
+    items[0] = Action("Leave the hidden map", leave)
+                   .foundBy("unload back")
                    .needs(mapNeeds)
-                   .about("Takes the place away again and brings you back to where you were");
+                   .about("Brings you back to where you were, and takes the place away again");
     for (int32_t i = 0; i < mostGroups; i++) {
         const MapGroup &group = mapGroups[i];
         groupPages[i] = {.title = group.name, .items = {mapItems, group.count}, .opened = openGroup};

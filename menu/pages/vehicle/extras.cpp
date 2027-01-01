@@ -1,4 +1,8 @@
 #include "vehicle/car_weapons.hpp"
+
+#include "common/bring_vehicle.hpp"
+#include "common/lowest_is.hpp"
+#include "common/standstill.hpp"
 #include "vehicle/carry.hpp"
 #include "vehicle/crowd.hpp"
 #include "vehicle/devices.hpp"
@@ -7,6 +11,7 @@
 #include "vehicle/stunts.hpp"
 #include "vehicle/tyre_smoke.hpp"
 #include "vehicle/vehicle.hpp"
+#include "vehicle/vehicle_card.hpp"
 
 using namespace ol;
 
@@ -19,32 +24,6 @@ int32_t transparency;
 void applyFreeze(const Entity &vehicle, bool on) {
     vehicle.setFrozen(on);
 }
-
-/* Holds a vehicle where it is. With a driver in it, the game's own freeze does nothing. */
-class Standstill {
-  public:
-    void update(const Entity &vehicle) {
-        constexpr float drift = 0.02F; /* metres that nobody sees */
-        constexpr float jump = 1.0F;   /* a teleport, and not the engine */
-        if (!frozen || !vehicle) {
-            vehicle_ = {};
-            return;
-        }
-        const float moved = vehicle.distanceTo(place_);
-        if (vehicle != vehicle_ || moved > jump) {
-            vehicle_ = vehicle;
-            place_ = vehicle.position();
-        } else if (moved > drift) {
-            vehicle.setPosition(place_);
-        }
-        vehicle.setVelocity({});
-        vehicle.setSpin(0.0F, 0.0F, 0.0F);
-    }
-
-  private:
-    Entity vehicle_;
-    Vec3 place_;
-};
 
 Standstill standstill;
 
@@ -79,7 +58,7 @@ class SeatHold {
     static inline bool isOn_ = false;
 };
 
-constexpr const char *transparencyNames[] = {"Off", "25 %", "50 %", "75 %", "Invisible", nullptr};
+constexpr const char *transparencyNames[] = {"Off", "25%", "50%", "75%", "Invisible", nullptr};
 
 void applyTransparency(const Entity &vehicle, bool on) {
     constexpr int32_t opacities[] = {255, 90, 75, 40, 0}; /* vehicles stay solid above 100 */
@@ -107,7 +86,11 @@ void frame() {
     carWeapons::update();
     carry::update();
     isSeeThrough = transparency != 0;
-    standstill.update(vehicle);
+    if (frozen && vehicle) {
+        standstill.hold(vehicle);
+    } else {
+        standstill.end();
+    }
     for (EntitySwitch &each : switches) {
         each.update(vehicle);
     }
@@ -138,9 +121,9 @@ struct Seating {
 template <bool (*move)(const Seating &seating)> void changeSeat() {
     const Seating seating;
     if (!seating.vehicle) {
-        showHelp("Get in a vehicle first.");
+        showProblem("Get in a vehicle first.");
     } else if (!move(seating)) {
-        showHelp("There is no free seat.");
+        showProblem("There is no free seat.");
     }
 }
 
@@ -180,24 +163,21 @@ bool sitInTheBack(const Seating &seating) {
     return false;
 }
 
-void bringVehicle() {
-    constexpr float distance = 5.0F; /* metres */
-    constexpr Vec3 above = {.z = 1.0F};
+void bringLast() {
     const Player player = Player::current();
     const Vehicle vehicle = player.lastVehicle();
     if (!vehicle || player.vehicle()) {
-        showHelp("Get out of a vehicle first.");
+        showProblem("Get out of a vehicle first.");
         return;
     }
-    vehicle.setPosition(alongGround(player.position(), player.forward().horizontal() * distance) + above);
-    vehicle.putOnGround();
+    bringVehicle(vehicle);
 }
 
 void clone() {
     if (const Vehicle vehicle = Player::current().lastVehicle()) {
         spawnVehicle(static_cast<VehicleModel>(vehicle.model()));
     } else {
-        showHelp("You have not used a vehicle yet.");
+        showProblem("You have not used a vehicle yet.");
     }
 }
 
@@ -208,74 +188,130 @@ void killEngine() {
 constexpr const OffsetId *moveNeeds = needs<stuntNeeds>;
 constexpr auto seatNeeds = listOf<menu::natives::pedSeat, Vehicle::seatNeeds>;
 
-constexpr Item items[] = {
-    Section("Car"),
-    Toggle("Freeze vehicle", frozen)
-        .needs(needs<natives::entityFreeze, natives::entityMove, natives::entitySpin, Entity::velocityNeeds>)
-        .about("Your vehicle does not move until you switch this off"),
-    Toggle("Car on fire", burning)
-        .needs(needs<menu::natives::entityBurn, menu::natives::entityStopBurning>)
-        .about("Switching it off puts the fire out"),
-    Toggle("Drift mode (low tyre grip)", driftMode)
-        .needs(needs<handlingNeeds, menu::addresses::handlingWheels>)
-        .about("Your car slides easily in bends; replaces Grip on the Handling page"),
-    Section("Driving"),
-    Toggle("Instant stop (L2+X)", stunts::instantStop).needs(moveNeeds),
-    Choice("Car weapons (hold R3)", carWeapons::weapon, carWeapons::weaponNames)
-        .needs(needs<carWeapons::needed>)
-        .about("They fire while you drive; bombs need a height of 20 m"),
-    Toggle("Hydraulics (L1 + stick)", gadgets::hydraulics)
-        .needs(moveNeeds)
-        .about("Press L1 to hop; the left stick tilts the car"),
-    Toggle("Collision bomb", crowd::collisionBomb)
-        .needs(needs<crowdNeeds, natives::pedExplosion>)
-        .about("A hard crash makes an explosion in front of your car"),
-    Choice("Trick (in a car, X runs it)", stunts::trick, stunts::trickNames)
-        .onConfirm(stunts::runTrick)
-        .needs(moveNeeds)
-        .about("Slingshot pulls the car back, then shoots it forward"),
-    Number("Speed limiter (km/h, 0 = off)", stunts::speedLimit, stunts::speedLimits).needs(moveNeeds),
-    Toggle("Auto-drive to waypoint (driver)", gadgets::autoDrive)
-        .onChange(gadgets::changeAutoDrive)
-        .needs(
-            needs<menu::natives::pedDriveTo, natives::pedStopTasks, menu::natives::pedSeat, menu::addresses::waypoint>)
-        .about("The game drives for you and stops when you arrive"),
-    Choice("R1 stunt (hold R1)", stunts::balance, stunts::balanceNames)
-        .needs(moveNeeds)
-        .about("Keeps the car on two wheels as long as you hold R1"),
-    Toggle("Spin", stunts::spin).needs(moveNeeds).about("Your car turns around all the time"),
-    Section("Look"),
+constexpr Item lastCarItems[] = {
+    Action("Bring my last vehicle", bringLast)
+        .with(&lastVehicleCard)
+        .foundBy("car come")
+        .needs(needs<bringVehicleNeeds, addresses::entityObject>)
+        .about("Puts the last vehicle you used in front of you; on foot only"),
+    Action("Copy my last vehicle", clone)
+        .with(&lastVehicleCard)
+        .foundBy("clone car")
+        .needs(needs<vehicleNeeds>)
+        .about("A new one of the same model, without its paint and parts"),
+};
+
+constexpr Item carLookItems[] = {
+    Choice("Tyre smoke colour", tyreSmoke::color, tyreSmoke::colorNames)
+        .color(tyreSmoke::sampleOf)
+        .needs(needs<tyreSmoke::needed>)
+        .about("The smoke when the tyres spin or slide"),
+    ColorPicker("Own smoke colour", tyreSmoke::ownColor)
+        .partOf(tyreSmoke::isOwn)
+        .needs(needs<tyreSmoke::needed>)
+        .about("Dark colours are hard to see in smoke"),
     Choice("See-through", transparency, transparencyNames)
         .withoutPosition()
         .onChange(changeTransparency)
         .needs(needs<menu::natives::entitySetAlpha, menu::natives::entityResetAlpha>)
         .about("Only the look: it still hits things"),
-    Choice("Tyre smoke colour", tyreSmoke::color, tyreSmoke::colorNames)
-        .color(tyreSmoke::sampleOf)
-        .needs(needs<tyreSmoke::needed>),
-    Section("Seats"),
-    Action("Next seat", changeSeat<takeNextSeat>).needs(needs<seatNeeds, Person::enterNeeds>),
+};
+
+constexpr Item driftItems[] = {
+    Toggle("Drift mode", driftMode)
+        .needs(needs<handlingNeeds, menu::addresses::handlingWheels>)
+        .about("Your vehicle slides easily in bends; takes the place of Grip below"),
+    Toggle("Instant stop", stunts::instantStop)
+        .needs(moveNeeds)
+        .about("Hold L2 and Cross together to stand still at once"),
+};
+
+constexpr Item stuntItems[] = {
+    Choice("Trick", stunts::trick, stunts::trickNames)
+        .onConfirm(stunts::runTrick)
+        .needs(moveNeeds)
+        .about("Cross does it with the vehicle you are in; Slingshot pulls it back, then shoots it forward"),
+    Choice("Drive on two wheels", stunts::balance, stunts::balanceNames)
+        .foundBy("stunt")
+        .needs(moveNeeds)
+        .about("Keeps your vehicle on two wheels as long as you hold R1"),
+    Toggle("Hydraulics", gadgets::hydraulics)
+        .needs(moveNeeds)
+        .about("Press L1 to hop; the left stick tilts the vehicle"),
+    Toggle("Spin", stunts::spin).needs(moveNeeds).about("Your vehicle turns around all the time"),
+};
+
+constexpr Item seatItems[] = {
+    Action("Next seat", changeSeat<takeNextSeat>)
+        .needs(needs<seatNeeds, Person::enterNeeds>)
+        .about("The next one that is free"),
     Action("Climb over to the seat beside me", changeSeat<climbOver>)
-        .needs(needs<seatNeeds, menu::natives::pedShiftSeat, natives::pedSetFlag>),
-    Action("Sit in the back", changeSeat<sitInTheBack>).needs(needs<seatNeeds, Person::enterNeeds>),
-    Section("Last car"),
-    Choice("Carry nearest car", carry::mode, carry::modeNames)
+        .needs(needs<seatNeeds, menu::natives::pedShiftSeat, natives::pedSetFlag>)
+        .about("Only when nobody sits there"),
+    Action("Sit in the back", changeSeat<sitInTheBack>)
+        .needs(needs<seatNeeds, Person::enterNeeds>)
+        .about("The first free seat behind the front ones"),
+};
+
+constexpr Item drivingHelpItems[] = {
+    Toggle("Drive me to waypoint", gadgets::autoDrive)
+        .foundBy("auto autopilot car")
+        .onChange(gadgets::changeAutoDrive)
+        .needs(
+            needs<menu::natives::pedDriveTo, natives::pedStopTasks, menu::natives::pedSeat, menu::addresses::waypoint>)
+        .about("Sit at the wheel: the game drives for you and stops when you arrive"),
+    Number("Speed limiter", stunts::speedLimit, stunts::speedLimits, " km/h")
+        .shows(lowestIs<"Off">)
+        .needs(moveNeeds)
+        .about("Your vehicle never goes faster than this"),
+};
+
+constexpr Item carWeaponItems[] = {
+    Choice("Vehicle weapons", carWeapons::weapon, carWeapons::weaponNames)
+        .foundBy("car")
+        .needs(needs<carWeapons::needed>)
+        .about("Hold R3 to fire while you drive; bombs need a height of 20 m"),
+    Toggle("Collision bomb", crowd::collisionBomb)
+        .needs(needs<crowdNeeds, natives::pedExplosion>)
+        .about("A hard crash makes an explosion in front of your vehicle"),
+};
+
+constexpr Item troubleItems[] = {
+    Toggle("Freeze vehicle", frozen)
+        .foundBy("car")
+        .needs(needs<natives::entityFreeze, Standstill::needed>)
+        .about("Your vehicle does not move until you switch this off"),
+    Toggle("Vehicle on fire", burning)
+        .foundBy("car burn")
+        .needs(needs<menu::natives::entityBurn, menu::natives::entityStopBurning>)
+        .about("Switching it off puts the fire out"),
+};
+
+constexpr Item breakVehicleItems[] = {
+    Action("Break the engine", killEngine)
+        .foundBy("kill")
+        .needs(needs<natives::vehicleSetEngineHealth>)
+        .about("It stops until you repair the vehicle"),
+    Action("Empty the tank", [] { Player::current().lastVehicle().setFuel(0.0F); })
+        .foundBy("fuel gas")
+        .needs(needs<natives::vehicleSetFuel>)
+        .about("Leaves no fuel or charge"),
+    Action("Burst the tyres", [] { devices::burstTyres(Player::current().lastVehicle()); })
+        .needs(needs<menu::natives::vehicleBreak>)
+        .about("All of them at once"),
+    Action("Wreck the body", [] { devices::wreckBody(Player::current().lastVehicle()); })
+        .foundBy("destroy")
+        .needs(needs<menu::natives::vehicleBreak>)
+        .about("It still drives, but looks like after a bad crash"),
+    Action("Explode", [] { Player::current().lastVehicle().explode(); })
+        .needs(needs<natives::vehicleExplode>)
+        .about("The vehicle you used last, also while you sit in it"),
+};
+
+constexpr Item carryItems[] = {
+    Choice("Carry the nearest vehicle", carry::mode, carry::modeNames)
         .needs(needs<carry::needed>)
         .about("The nearest vehicle within 25 m goes with you until you choose Off"),
-    Action("Last car: come to me", bringVehicle)
-        .needs(needs<natives::entityMove, natives::vehicleOnGround, addresses::entityObject>)
-        .about("Puts the last vehicle you used in front of you; on foot only"),
-    Action("Clone last car (model)", clone)
-        .needs(needs<vehicleNeeds>)
-        .about("A new one of the same model, without its paint and parts"),
-    Section("Destruction"),
-    Action("Kill engine", killEngine).needs(needs<natives::vehicleSetEngineHealth>),
-    Action("Empty fuel", [] { Player::current().lastVehicle().setFuel(0.0F); }).needs(needs<natives::vehicleSetFuel>),
-    Action("Burst tyres", [] { devices::burstTyres(Player::current().lastVehicle()); })
-        .needs(needs<menu::natives::vehicleBreak>),
-    Action("Destroy body", [] { devices::wreckBody(Player::current().lastVehicle()); })
-        .needs(needs<menu::natives::vehicleBreak>),
-    Action("Explode vehicle", [] { Player::current().lastVehicle().explode(); }).needs(needs<natives::vehicleExplode>),
 };
 
 void init() {
@@ -287,4 +323,13 @@ void init() {
 
 const Feature extrasFeature = {.init = init, .frame = frame};
 
-const Page extrasPage = {.title = "Extras", .items = items};
+const Rows lastCarRows = lastCarItems;
+const Rows carLookRows = carLookItems;
+const Rows driftRows = driftItems;
+const Rows stuntRows = stuntItems;
+const Rows seatRows = seatItems;
+const Rows drivingHelpRows = drivingHelpItems;
+const Rows carWeaponRows = carWeaponItems;
+const Rows troubleRows = troubleItems;
+const Rows breakVehicleRows = breakVehicleItems;
+const Rows carryRows = carryItems;

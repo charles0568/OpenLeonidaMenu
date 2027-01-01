@@ -31,6 +31,7 @@ class TextFile {
 
   private:
     friend class TextReplacement;
+    friend class AddedText;
 
     /* Where the game keeps the pointer to the characters, or 0. */
     [[nodiscard]] uintptr_t placeOf(uint32_t key) const;
@@ -54,6 +55,26 @@ class TextReplacement {
     uint32_t key_ = 0;
     const char *text_ = nullptr;
     uintptr_t before_ = 0;
+};
+
+/* A text for a key that the game has none for, until undo(). The game keeps a pointer to this object meanwhile, so it
+ * must stay where it is. */
+class AddedText {
+  public:
+    constexpr AddedText() = default;
+
+    /* The file says where the game will find it. The game forgets the text when it loads its texts again, so do this
+     * again from time to time. The new text must stay where it is too, and may change there. */
+    void show(const TextFile &file, uint32_t key, const char *text);
+    void undo();
+
+  private:
+    /* As the game has a plain text. */
+    uint64_t kind_ = 0;
+    const char *text_ = nullptr;
+    [[maybe_unused]] uintptr_t forms_ = 0;
+
+    uint32_t key_ = 0;
 };
 
 } // namespace ol

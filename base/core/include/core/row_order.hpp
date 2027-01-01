@@ -2,8 +2,9 @@
 
 #include "ol/menu.hpp"
 
-/* The order in which the rows of a page are shown: those that the player pinned come first. The rows themselves stay
- * where they are, as a page may tell them apart by their place. */
+/* The order in which the rows of a page are shown: those that the player pinned come first, and those that belong to a
+ * switch are left out while it is off. The rows themselves stay where they are, as a page may tell them apart by their
+ * place. */
 
 namespace ol {
 
@@ -31,7 +32,10 @@ class RowOrder {
 
     RowOrder(const Page &page, const PinnedRows &pinned);
 
-    [[nodiscard]] int32_t size() const { return page_.items.size() + headings_; }
+    [[nodiscard]] int32_t size() const { return page_.items.size() + headings_ - hidden_; }
+
+    /* Whether a row has a place. A heading has none when nothing below it does. */
+    [[nodiscard]] bool isShown(int32_t row) const;
 
     /* Which row of the page is there, or `heading` for one that is not on the page. */
     [[nodiscard]] int32_t rowAt(int32_t place) const;
@@ -48,6 +52,7 @@ class RowOrder {
     const Page &page_;
     const PinnedRows &pinned_;
     int32_t headings_ = 0;
+    int32_t hidden_ = 0;
 };
 
 } // namespace ol

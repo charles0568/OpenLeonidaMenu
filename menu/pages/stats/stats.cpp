@@ -18,7 +18,7 @@ class Deposit {
   public:
     void start(Account account, int64_t amount) {
         if (isBusy()) {
-            showHelp("The last amount is still being added.");
+            showProblem("The last amount is still being added.");
             return;
         }
         account_ = account;
@@ -48,7 +48,7 @@ class Deposit {
 
   private:
     void stop(const char *reason) {
-        showHelp(reason);
+        showProblem(reason);
         left_ = 0;
     }
 
@@ -100,7 +100,7 @@ void take(Account account, MoneyLock &lock) {
     if (wanted > 0 && player.takeMoney(wanted, account)) {
         lock.keep(money - wanted);
     } else {
-        showHelp("The game did not take the money.");
+        showProblem("The game did not take the money.");
     }
 }
 
@@ -126,10 +126,9 @@ constexpr Setting settings[] = {
 
 constexpr const OffsetId *moneyNeeds = needs<Player::moneyNeeds>;
 
-constexpr Item items[] = {
-    Submenu("Lucia", luciaPage).icon(icons::letterL),
-    Submenu("Jason", jasonPage).icon(icons::letterJ),
-    Section("Jason & Lucia"),
+constexpr Item characterItems[] = {
+    Submenu("Jason", jasonPage).icon(icons::letterJ).about("Health, stamina, fitness, body and profile"),
+    Submenu("Lucia", luciaPage).icon(icons::letterL).about("Health, stamina, fitness, body and profile"),
     Choice("Relationship", relationship::tier, relationship::tierNames)
         .icons(relationship::tierIcons)
         .onChange(relationship::changeTier)
@@ -140,7 +139,13 @@ constexpr Item items[] = {
         .onChange(relationship::changePoints)
         .needs(needs<relationshipNeeds>)
         .about("The stage above follows the points"),
-    Section("Cash"),
+    Action("Intimacy ready", relationship::askIntimacyReady)
+        .icon(icons::heart)
+        .needs(needs<intimacyNeeds>)
+        .about("Clears story cooldowns, sobers both characters and sets a route home"),
+};
+
+constexpr Item cashItems[] = {
     Choice("Add cash", amount, amountNames)
         .withoutPosition()
         .onConfirm([] { deposit.start(Account::Cash, amounts[amount]); })
@@ -151,28 +156,35 @@ constexpr Item items[] = {
         .onConfirm([] { take(Account::Cash, cash); })
         .needs(moneyNeeds)
         .about("Cross takes this much away"),
-    Toggle("Lock cash", lockCash).needs(moneyNeeds).about("Gives back what you spend"),
     Choice("Drop a bag of cash", amount, amountNames)
         .withoutPosition()
         .onConfirm([] { bags::drop(amounts[amount]); })
         .needs(needs<Player::moneyNeeds, bagNeeds>)
         .about("Cross puts a bag in front of you; walk over it to get the money"),
-    Section("Bank"),
-    Choice("Add bank", amount, amountNames)
+    Toggle("Lock cash", lockCash).foundBy("freeze").needs(moneyNeeds).about("Gives back what you spend"),
+};
+
+constexpr Item bankItems[] = {
+    Choice("Add to the bank", amount, amountNames)
         .withoutPosition()
         .onConfirm([] { deposit.start(Account::Bank, amounts[amount]); })
         .needs(moneyNeeds)
         .about("Cross adds this much; large amounts come in parts"),
-    Choice("Remove bank", amount, amountNames)
+    Choice("Remove from the bank", amount, amountNames)
         .withoutPosition()
         .onConfirm([] { take(Account::Bank, bank); })
         .needs(moneyNeeds)
         .about("Cross takes this much away"),
-    Toggle("Lock bank (BuckMe)", lockBank).needs(moneyNeeds).about("Gives back what you spend"),
+    Toggle("Lock bank", lockBank)
+        .foundBy("freeze")
+        .needs(moneyNeeds)
+        .about("Gives back what you spend from your BuckMe account"),
 };
 
 } // namespace
 
-const Feature statsFeature = {.settings = settings, .frame = frame};
+const Feature statsFeature = {.settings = settings, .init = relationship::reset, .frame = frame};
 
-const Page statsPage = {.title = "Stats Menu", .items = items};
+const Rows characterRows = characterItems;
+const Rows cashRows = cashItems;
+const Rows bankRows = bankItems;

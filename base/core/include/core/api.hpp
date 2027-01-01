@@ -8,6 +8,9 @@ namespace ol {
 
 void resetApi();
 
+/* Counts a turn of the menu, `ofGame` frames of the game after the last one. */
+void countFrames(uint32_t ofGame);
+
 /* Lets the loader close the connections to them. It opens again with the next updateApi. */
 void closeApi();
 

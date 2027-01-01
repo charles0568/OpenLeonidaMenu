@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write ol_version.hpp from base/VERSION, menu/VERSION and the names in menu/config.mk."""
+"""Write ol_version.hpp from base/VERSION, menu/VERSION and what is in menu/config.mk."""
 
 from __future__ import annotations
 
@@ -7,6 +7,15 @@ import argparse
 import re
 import sys
 from pathlib import Path
+
+PROCESS_NAME_LENGTH = 19  # the console has no room for more
+
+
+def process_name(menu_name: str) -> str:
+    """Payload managers tell by the .elf at the end that it is a payload."""
+    ending = "Menu.elf"
+    stem = re.sub(r"[^A-Za-z0-9_-]", "", menu_name).removesuffix("Menu")
+    return stem[: PROCESS_NAME_LENGTH - len(ending)] + ending
 
 
 def read_version(path: Path) -> str:
@@ -22,6 +31,7 @@ def main() -> None:
     parser.add_argument("--menu", type=Path, required=True)
     parser.add_argument("--name", required=True)
     parser.add_argument("--id", required=True)
+    parser.add_argument("--update-url", default="")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
@@ -29,6 +39,9 @@ def main() -> None:
         sys.exit(f"error: menu/config.mk: MENU_ID {args.id!r} may only have a-z, 0-9, - and _")
     if not args.name or re.search(r'["\\~<>&]', args.name):
         sys.exit(f"error: menu/config.mk: MENU_NAME {args.name!r} is empty or has a special character")
+
+    if args.update_url and not re.fullmatch(r"https://[\w.-]+/[\w./%~-]+", args.update_url, re.ASCII):
+        sys.exit(f"error: menu/config.mk: UPDATE_URL {args.update_url!r} is not an https address")
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(
@@ -38,6 +51,10 @@ def main() -> None:
         f'inline constexpr char base[] = "{read_version(args.base)}";\n'
         f'inline constexpr char menu[] = "{read_version(args.menu)}";\n'
         f'inline constexpr char menuName[] = "{args.name}";\n\n'
+        "/* Of the loader, in the console's list of processes. */\n"
+        f'inline constexpr char processName[] = "{process_name(args.name)}";\n\n'
+        "/* A file with only the newest version in it. Empty for a menu that never looks. */\n"
+        f'inline constexpr char updateUrl[] = "{args.update_url}";\n\n'
         "} // namespace ol::version\n\n"
         "namespace ol::files {\n\n"
         "/* On the console. */\n"
@@ -47,7 +64,8 @@ def main() -> None:
         f'inline constexpr char settings[] = "/data/{args.id}/settings.ini";\n'
         f'inline constexpr char lock[] = "/data/{args.id}/loader.lock";\n'
         f'inline constexpr char music[] = "/data/{args.id}/music";\n'
-        f'inline constexpr char themes[] = "/data/{args.id}/themes";\n\n'
+        f'inline constexpr char themes[] = "/data/{args.id}/themes";\n'
+        f'inline constexpr char languages[] = "/data/{args.id}/languages";\n\n'
         "} // namespace ol::files\n"
     )
 

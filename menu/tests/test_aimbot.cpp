@@ -2,8 +2,10 @@
 #include "fake_entities.hpp"
 #include "fake_natives.hpp"
 #include "recorded.hpp"
+#include "rows.hpp"
 
 #include "common/topple.hpp"
+#include "weapon/aim_targets.hpp"
 #include "weapon/no_limits.hpp"
 #include "weapon/weapon.hpp"
 
@@ -85,13 +87,13 @@ void openAimbot() {
         });
     test::putRest(needs<targetNeeds, Topple::needs>);
     test::openMenu();
-    CHECK(test::choose("Weapon Menu"));
-    CHECK(test::choose("Aimbot"));
+    CHECK(rows::choose("Weapons"));
+    CHECK(rows::choose("Aimbot"));
 }
 
 void openSilentAim() {
     openAimbot();
-    CHECK(test::choose("Silent aim (shots find the target)"));
+    CHECK(rows::choose("Silent aim"));
 }
 
 /*
@@ -187,9 +189,9 @@ void startAiming(const char *help, int32_t framesPerSecond = 60) {
         });
     std::memset(isDead, 0, sizeof isDead);
     test::putRest(needs<aimbotNeeds>);
-    CHECK(test::choose("Aimbot (hold L2)"));
+    CHECK(rows::choose("Aimbot"));
     if (std::strcmp(help, "Lock on") == 0) {
-        CHECK(test::select("Aim help"));
+        CHECK(rows::select("Aim help"));
         test::press(buttons::padRight);
     }
     CHECK(test::shows(help));
@@ -371,7 +373,7 @@ TEST(lockOnGoesToTheNextAfterADeath) {
 TEST(lockOnCanWaitForTheStickAfterADeath) {
     startAiming("Lock on");
     test::openMenu();
-    CHECK(test::choose("Lock on to the next after a kill"));
+    CHECK(rows::choose("Lock on to the next after a kill"));
     test::press(test::openCombo);
     addPersonAt(0, 0.0F);
     addPersonAt(1, 8.0F);
@@ -464,6 +466,21 @@ TEST(shotsFindTheTarget) {
     CHECK(Bullet::argument<Vec3>(2).y > ahead.y);
 }
 
+TEST(enemiesAreAlsoThoseWhoFightForTheirOwnReasons) {
+    static bool isFighting;
+    isFighting = false;
+    openSilentAim();
+    test::put(menu::natives::pedInCombat, +[](NativeContext *context) { context->result[0].u = isFighting ? 1 : 0; });
+    targetRules.enemiesOnly = true;
+    Shooting::result = 1;
+    test::frame();
+    CHECK_EQUAL(Bullet::count, 0);
+    isFighting = true;
+    test::frame();
+    CHECK_EQUAL(Bullet::count, 1);
+    targetRules.enemiesOnly = false;
+}
+
 TEST(silentShotsHurtProtectedPeople) {
     using Vulnerable = test::Recorded<menu::natives::entitySetVulnerable>;
     openSilentAim();
@@ -481,7 +498,7 @@ TEST(silentShotsHurtProtectedPeople) {
 
 TEST(silentShotsCanOnlyKnockDown) {
     openSilentAim();
-    CHECK(test::select("Silent shots"));
+    CHECK(rows::select("Silent shots"));
     test::press(buttons::padRight);
     Shooting::result = 1;
     test::frame();
@@ -539,7 +556,7 @@ TEST(helpsPassengersButNotDrivers) {
 TEST(aimSnapTurnsAtOnceAndThenLetsGo) {
     startAiming("Lock on");
     test::openMenu();
-    CHECK(test::choose("Aimbot (hold L2)")); /* off */
+    CHECK(rows::choose("Aimbot")); /* off */
     test::press(test::openCombo);
     addPersonAt(0, 12.0F);
     aimSnap = true;

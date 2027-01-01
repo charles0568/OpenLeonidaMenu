@@ -1,9 +1,11 @@
+#include "adult/adult.hpp"
 #include "common/arming.hpp"
 #include "common/fight.hpp"
 #include "common/people.hpp"
 #include "common/topple.hpp"
 #include "misc/nearby_pages.hpp"
 #include "misc/nearby_pick.hpp"
+#include "misc/police_call.hpp"
 #include "self/self.hpp"
 #include "weapon/carried.hpp"
 
@@ -110,7 +112,7 @@ void fightEachOther() {
         fight(people[i].asPerson(), people[i - 1].asPerson());
     }
     if (people.size() < 2) {
-        showHelp("It takes two to fight.");
+        showProblem("It takes two to fight.");
     }
 }
 
@@ -118,13 +120,31 @@ void walkAway(const Entity &entity) {
     walkAround(entity.asPerson());
 }
 
-void calmDown(const Entity &entity) {
-    const Person person = entity.asPerson();
-    if (groupOf(person) == PersonGroup::HatesPlayer) {
-        setGroup(person, PersonGroup::None);
+/* --- The police ------------------------------------------------------------------------------- */
+
+PoliceCalls policeCalls;
+
+/* As many of them as there are officers for, the nearest first. Says why when it is none. */
+void callPolice() {
+    const NearbyPick::Entities people = pick.chosen();
+    const char *problem = people.isEmpty() ? "There is nobody nearby to report." : PoliceCalls::whyNot();
+    if (problem) {
+        showProblem(problem);
+        return;
     }
-    ignoreEvents(person, false);
-    person.stop();
+    int32_t reported = 0;
+    for (const Entity &entity : people) {
+        const Person person = entity.asPerson();
+        if (const char *const reason = policeCalls.whyNot(person)) {
+            problem = problem ? problem : reason;
+        } else {
+            policeCalls.report(person);
+            reported++;
+        }
+    }
+    if (reported == 0) {
+        showProblem(problem);
+    }
 }
 
 /* --- Weapons --------------------------------------------------------------------------------- */
@@ -224,7 +244,39 @@ void follow(const Entity &entity, bool on) {
     }
 }
 
+void stripPeople() {
+    adult::beginStripBatch();
+    pick.each([](const Entity &entity) { adult::stripEntity(entity, true); });
+    adult::finishStripBatch();
+}
+
+void dressPeople() {
+    const NearbyPick::Entities chosen = pick.chosen();
+    if (chosen.isEmpty()) {
+        showProblem("There is nothing nearby to use this on.");
+        return;
+    }
+    int32_t restored = 0;
+    for (const Entity &entity : chosen) {
+        if (adult::dressEntity(entity)) {
+            restored++;
+        }
+    }
+    if (restored == 0) {
+        showProblem("There are no clothes to put back.");
+    }
+}
+
+void stripSwitch(const Entity &entity, bool on) {
+    if (on) {
+        adult::stripEntityForLoop(entity);
+    } else {
+        adult::clearLoopStripHistory();
+    }
+}
+
 constexpr uint32_t walkFrames = 45;
+constexpr uint32_t stripFrames = 30;
 
 constinit NearbySwitch frozen(pick, [](const Entity &entity, bool on) { entity.setFrozen(on); });
 constinit NearbySwitch invincible(pick, [](const Entity &entity, bool on) { entity.setInvincible(on); });
@@ -232,8 +284,9 @@ constinit NearbySwitch invisible(pick, nearbyActs::setInvisible);
 constinit NearbySwitch ducking(pick, duck, NearbySwitch::onlyOnce);
 constinit NearbySwitch coming(pick, comeToPlayer, walkFrames);
 constinit NearbySwitch following(pick, follow, NearbySwitch::onlyOnce);
+constinit NearbySwitch stripping(pick, stripSwitch, stripFrames);
 
-NearbySwitch *const switches[] = {&frozen, &invincible, &invisible, &ducking, &coming, &following};
+NearbySwitch *const switches[] = {&frozen, &invincible, &invisible, &ducking, &coming, &following, &stripping};
 
 /* --- The page -------------------------------------------------------------------------------- */
 
@@ -251,7 +304,8 @@ constexpr Item items[] = {
         .about("They keep running to you until you switch it off"),
     NearbySwitch::item<following>("Follow me", needs<nearbyPick::needed, Person::followNeeds>)
         .about("They walk with you as friends do"),
-    action<pick, walkAway>("Walk away", needs<nearbyPick::needed, menu::natives::pedWander>),
+    action<pick, walkAway>("Walk away", needs<nearbyPick::needed, menu::natives::pedWander>)
+        .about("They go on with their day"),
     action<pick, scare>("Run away from me", needs<nearbyPick::needed, menu::natives::pedFlee>),
     action<pick, cower>("Cower", needs<nearbyPick::needed, menu::natives::pedCower>)
         .about("They hide their head in fear for 10 seconds"),
@@ -261,6 +315,13 @@ constexpr Item items[] = {
     Action("Fight each other", fightEachOther)
         .needs(fightItemNeeds)
         .about("The marked one fights with whoever is nearest to you"),
+    Action("Call the police on them", callPolice)
+        .needs(needs<nearbyPick::needed, PoliceCalls::needs>)
+        .about("Officers come and arrest them; up to 6 people at a time"),
+    Action("Send the police away", [] { policeCalls.callOff(); })
+        .shownWhile([] { return policeCalls.isAny(); })
+        .needs(needs<PoliceCalls::needs>)
+        .about("Nobody that you reported is wanted any more"),
     action<pick, calmDown>("Calm down", fightItemNeeds).about("Ends a fight and what else you made them do"),
     Section("Harm"),
     action<pick, kill>("Kill", needs<nearbyPick::needed, natives::entitySetHealth>),
@@ -268,24 +329,38 @@ constexpr Item items[] = {
     action<pick, nearbyActs::setOnFire>("Set on fire", needs<nearbyActs::burnNeeds>),
     action<pick, nearbyActs::putOut>("Put out the fire", needs<nearbyActs::burnNeeds>),
     Action("Launch into the sky", [] { pick.each([](const Entity &entity) { launch.start(entity); }); })
-        .needs(needs<nearbyPick::needed, natives::explosion, Entity::velocityNeeds>),
-    action<pick, knockOver>("Knock over", needs<nearbyPick::needed, Topple::needs>),
+        .needs(needs<nearbyPick::needed, natives::explosion, Entity::velocityNeeds>)
+        .about("They fly up with a bang"),
+    action<pick, knockOver>("Knock over", needs<nearbyPick::needed, Topple::needs>)
+        .about("They fall over and get up again"),
     Section("Weapons"),
     Choice("Give a weapon", weapon, weaponNames)
         .onConfirm([] { pick.each([](const Entity &entity) { armed.give(entity); }); })
         .needs(needs<nearbyPick::needed, Inventory::weaponNeeds>)
         .about("Cross gives it to them; not to animals"),
     action<pick, takeWeapons>("Take their weapons",
-                              needs<nearbyPick::needed, carriedNeeds, menu::natives::pedRemoveItem>),
+                              needs<nearbyPick::needed, carriedNeeds, menu::natives::pedRemoveItem>)
+        .about("All that they carry"),
     Section("Switches"),
-    NearbySwitch::item<frozen>("Freeze", needs<nearbyPick::needed, natives::entityFreeze>),
-    NearbySwitch::item<invincible>("Invincible", needs<nearbyPick::needed, Entity::invincibleNeeds>),
+    NearbySwitch::item<frozen>("Freeze", needs<nearbyPick::needed, natives::entityFreeze>).about("They cannot move"),
+    NearbySwitch::item<invincible>("Invincible", needs<nearbyPick::needed, Entity::invincibleNeeds>)
+        .about("Nothing hurts them"),
     NearbySwitch::item<invisible>("Invisible", needs<nearbyPick::needed, natives::entityVisible>),
     Section("Other"),
     action<pick, bring>("Teleport to me",
                         needs<nearbyPick::needed, natives::entitySetPosition, menu::natives::pedLeaveVehicle>),
-    action<pick, revive>("Revive", needs<nearbyPick::needed, Person::reviveNeeds>),
-    action<pick, nearbyActs::remove>("Delete", needs<nearbyPick::needed, Entity::removeNeeds>),
+    action<pick, revive>("Revive", needs<nearbyPick::needed, Person::reviveNeeds>).about("The dead stand up again"),
+    Action("Strip", stripPeople)
+        .foundBy("naked")
+        .needs(needs<nearbyPick::needed, Clothes::needs>)
+        .about("Takes off all clothes of the marked person or of all nearby people"),
+    Action("Put clothes back", dressPeople)
+        .needs(needs<nearbyPick::needed, Clothes::needs>)
+        .about("Puts back the clothes worn before Strip"),
+    NearbySwitch::item<stripping>("Strip (loop)", needs<nearbyPick::needed, Clothes::needs>)
+        .about("Strips them as they appear, so they stay undressed"),
+    action<pick, nearbyActs::remove>("Remove", needs<nearbyPick::needed, Entity::removeNeeds>)
+        .about("Takes them out of the world"),
 };
 
 void frame() {
@@ -293,6 +368,7 @@ void frame() {
     launch.update();
     topple.update();
     armed.update();
+    policeCalls.update();
     NearbySwitch::updateAll(switches);
 }
 
@@ -301,11 +377,13 @@ void init() {
     launch.forget();
     topple.forget();
     armed.forget();
+    policeCalls.forget();
     NearbySwitch::forgetAll(switches);
 }
 
 bool stop() {
     NearbySwitch::switchOffAll(switches);
+    policeCalls.callOff();
     return true;
 }
 
@@ -314,7 +392,7 @@ bool stop() {
 const Feature nearbyPeopleFeature = {.init = init, .frame = frame, .stop = stop};
 
 const Page nearbyPeoplePage = {
-    .title = "People nearby",
+    .title = "People near me",
     .items = items,
     .opened = [](const Page & /*page*/) { pick.open(); },
 };

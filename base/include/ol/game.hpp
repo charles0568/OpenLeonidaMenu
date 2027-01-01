@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ol/message.hpp"
 #include "ol/types.hpp"
 
 namespace ol {
@@ -31,9 +32,11 @@ int32_t chipTemperature();
 /* Of the console's fan in percent of what it can do, or 0 while it is not known. */
 int32_t fanSpeed();
 
-/* Shows a text in the game's own help box, which understands codes such as ~b~ (blue), ~s~ (normal)
- * and ~n~ (new line). A text that is still on the screen is not added again. Returns false while
- * the game cannot show one. */
-bool showHelp(const char *text);
+/* Shows a text at once: at the menu, or where that would be while it is closed. It takes the place of the last one.
+ *
+ * A text with the codes of the game, such as ~b~ (blue), ~s~ (normal) and ~n~ (new line), goes to the game's own help
+ * box instead. That shows one after the other, so it can take a while. Returns false while it cannot be shown. For why
+ * something did not work, see showProblem in feedback.hpp. */
+bool showHelp(const Message &message);
 
 } // namespace ol

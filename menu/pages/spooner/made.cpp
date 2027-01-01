@@ -1,9 +1,6 @@
 #include "spooner/made.hpp"
 
-#include "common/entity_box.hpp"
-#include "common/entity_name.hpp"
-#include "common/fixed_list.hpp"
-#include "common/second_press.hpp"
+#include "common/near_list.hpp"
 
 using namespace ol;
 
@@ -16,10 +13,6 @@ bool isOnItsOwn(const Entity &entity) {
 
 Vec3 placeOf(const Entity &entity) {
     return objectPosition(entity.object());
-}
-
-int32_t distanceTo(const Entity &entity) {
-    return static_cast<int32_t>(placeOf(entity).distance(Player::current().position()));
 }
 
 /* Beside it, on the side where the player is now. */
@@ -37,7 +30,7 @@ void bring(const Entity &entity) {
     constexpr Vec3 above = {.z = 1.0F};
     const Player player = Player::current();
     if (entity == player.vehicle()) {
-        showHelp("You are in it.");
+        showProblem("You are in it.");
         return;
     }
     entity.setPosition(alongGround(player.position(), player.forward().horizontal() * distance) + above);
@@ -55,35 +48,31 @@ class MadeRows {
         for (int32_t i = made.size() - 1; i >= 0 && !rows_.isFull(); i--) {
             if (isOnItsOwn(made[i])) {
                 rows_.add({.entity = made[i]});
-                write(rows_[rows_.size() - 1]);
+                TextWriter label(rows_[rows_.size() - 1].label);
+                writeNear(label, made[i]);
             }
         }
-        items_[0] = Action("Look again", collectAgain).needs(needs<madeNeeds>);
-        items_[1] = Action("Delete all of them", removeAll).needs(needs<madeNeeds>);
-        for (int32_t i = 0; i < rows_.size(); i++) {
-            items_[first + i] = Choice(rows_[i].label, rows_[i].act, acts)
-                                    .with(&rows_[i])
-                                    .onConfirm(use)
-                                    .needs(needs<madeNeeds, natives::entityMove>);
+        int32_t used = 0;
+        for (Row &row : rows_) {
+            items_[used++] =
+                Choice(row.label, row.act, acts).with(&row).onConfirm(use).needs(needs<madeNeeds, natives::entityMove>);
         }
         if (rows_.isEmpty()) {
-            items_[first] = Info("Nothing", [](TextWriter &out) { out.append("spawned yet"); });
+            items_[used++] = Info("Nothing", [](TextWriter &out) { out.write("added yet"); });
         }
-        madePage.items = {items_, first + (rows_.isEmpty() ? 1 : rows_.size())};
+        items_[used++] = Action("Look again", collectAgain).needs(needs<madeNeeds>).about("Fills this list again");
+        items_[used++] = Action("Remove all of them", askToRemoveAll)
+                             .needs(needs<madeNeeds>)
+                             .about("Everything in this list, vehicles too");
+        madePage.items = {items_, used};
     }
 
     /* While the cursor is on one, the player sees which it is. */
     void markSelected() const {
-        constexpr uint32_t color = 0xFFC83C;
-        constexpr float line = 8.0F;
         const Item *const selected = selectedItem();
         for (int32_t i = 0; i < rows_.size(); i++) {
-            ScreenBox box;
-            if (selected == &items_[first + i] && rows_[i].entity && findOnScreen(rows_[i].entity, box)) {
-                char text[24];
-                TextWriter(text).append(distanceTo(rows_[i].entity), " m");
-                drawOutline(box, color, line);
-                writeBelow(box, text, color);
+            if (selected == &items_[i]) {
+                showArrow(rows_[i].entity);
             }
         }
     }
@@ -95,11 +84,10 @@ class MadeRows {
 
   private:
     static constexpr int32_t most = 128;
-    static constexpr int32_t first = 2; /* below the actions */
 
     enum Act : uint8_t { Go, Bring, Delete };
 
-    static constexpr const char *acts[] = {"Go there", "Bring here", "Delete", nullptr};
+    static constexpr const char *acts[] = {"Go there", "Bring here", "Remove", nullptr};
 
     struct Row {
         Entity entity;
@@ -107,24 +95,23 @@ class MadeRows {
         char label[48] = {};
     };
 
-    static void write(Row &row) {
-        TextWriter out(row.label);
-        writeEntityName(out, row.entity);
-        out.append(" (", distanceTo(row.entity), " m)");
-    }
-
     static void collectAgain() { rows().collect(); }
 
-    static void removeAll() {
-        static SecondPress press;
-        if (rows().rows_.isEmpty()) {
-            showHelp("Nothing to delete.");
-        } else if (press.confirms("Press again to delete all of them.")) {
-            for (const Row &row : rows().rows_) {
-                row.entity.remove();
-            }
-            rows().collect();
+    static void askToRemoveAll() {
+        const int32_t size = rows().rows_.size();
+        if (size == 0) {
+            showProblem("There is nothing to remove.");
+            return;
         }
+        ask("Remove all of them?", {"Objects, people and vehicles in this list: {1}. This can't be undone.", size},
+            removeAll);
+    }
+
+    static void removeAll() {
+        for (const Row &row : rows().rows_) {
+            row.entity.remove();
+        }
+        rows().collect();
     }
 
     static void use(const Item &item) {
@@ -136,12 +123,12 @@ class MadeRows {
         } else if (row.act == Bring) {
             bring(row.entity);
         } else if (!row.entity.remove()) {
-            showHelp("You are in it.");
+            showProblem("You are in it.");
         }
     }
 
     FixedList<Row, most> rows_;
-    Item items_[first + most];
+    Item items_[most + 2];
 };
 
 /* The next build of the menu would not know that they are ours. Vehicles stay, as somebody may need them. */
@@ -165,7 +152,7 @@ bool removeMade() {
 const Feature madeFeature = {
     .frame =
         [] {
-            if (areKnown(needs<screenBoxNeeds>)) {
+            if (areKnown(needs<arrowNeeds>)) {
                 MadeRows::rows().markSelected();
             }
         },
@@ -173,6 +160,6 @@ const Feature madeFeature = {
 };
 
 Page madePage = {
-    .title = "Everything I spawned",
+    .title = "Everything I added",
     .opened = [](const Page & /*page*/) { MadeRows::rows().collect(); },
 };

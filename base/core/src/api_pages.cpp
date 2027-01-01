@@ -1,6 +1,5 @@
 #include "core/api_pages.hpp"
 
-#include "core/page_tree.hpp"
 #include "core/view.hpp"
 #include "ol/feature.hpp"
 #include "ol/game.hpp"
@@ -29,6 +28,7 @@ constexpr NamedButton namedButtons[] = {
     {.name = "triangle", .button = buttons::triangle, .picture = gfx::ButtonPicture::Triangle},
     {.name = "l1", .button = buttons::l1},
     {.name = "r1", .button = buttons::r1},
+    {.name = "l3", .button = buttons::l3, .picture = gfx::ButtonPicture::L3},
     {.name = "r3", .button = buttons::r3, .picture = gfx::ButtonPicture::R3},
 };
 
@@ -99,21 +99,6 @@ FoundPage openApiPage(const Navigation &navigation, const char *path) {
     return openPage(path);
 }
 
-uint32_t hashOfValue(const Item &item) {
-    switch (item.kind()) {
-    case ItemKind::Toggle:
-        return item.toggle() ? 1 : 0;
-    case ItemKind::Number:
-        return static_cast<uint32_t>(*item.number().value);
-    case ItemKind::Decimal:
-        return __builtin_bit_cast(uint32_t, *item.decimal().value);
-    case ItemKind::Choice:
-        return static_cast<uint32_t>(*item.choice().index);
-    default:
-        return 0;
-    }
-}
-
 bool writePathOf(TextWriter &out, const Navigation &navigation) {
     const Navigation::Level &level = navigation.top();
     if (level.hasPath) {
@@ -129,6 +114,7 @@ const char *kindOf(const Item &item) {
     case ItemKind::Action:
         return "action";
     case ItemKind::Toggle:
+    case ItemKind::ToggleGroup:
         return "toggle";
     case ItemKind::Number:
     case ItemKind::Decimal:
@@ -139,6 +125,8 @@ const char *kindOf(const Item &item) {
         return item.confirmFunction() ? "action" : "page";
     case ItemKind::Info:
         return item.confirmFunction() ? "action" : "info";
+    case ItemKind::Color:
+        return "color";
     }
     return "info";
 }
@@ -146,7 +134,11 @@ const char *kindOf(const Item &item) {
 void writeValue(JsonWriter &json, const Item &item) {
     switch (item.kind()) {
     case ItemKind::Toggle:
-        json.field("value", item.toggle());
+    case ItemKind::ToggleGroup:
+        json.field("value", item.switchState() == SwitchState::On);
+        if (item.switchState() == SwitchState::Partial) {
+            json.field("partial", true);
+        }
         break;
     case ItemKind::Number:
         json.field("value", *item.number().value);
@@ -157,6 +149,17 @@ void writeValue(JsonWriter &json, const Item &item) {
     case ItemKind::Choice:
         json.field("value", *item.choice().index);
         break;
+    case ItemKind::Color: {
+        char text[8];
+        TextWriter value(text);
+        if (item.pickedColor() == noColor) {
+            value.append("none");
+        } else {
+            value.append(HexColor{item.pickedColor()});
+        }
+        json.field("value", value.text());
+        break;
+    }
     case ItemKind::Submenu:
         if (!item.shownText()) {
             break;
@@ -200,8 +203,14 @@ void writeRow(JsonWriter &json, const Page &page, const Item &item, const char *
     if (item.isDisabled()) {
         json.field("disabled", true);
     }
+    if (item.isHidden()) {
+        json.field("hidden", true);
+    }
+    if (item.hasDot()) {
+        json.field("dot", true);
+    }
     const bool hasValue = item.kind() == ItemKind::Number || item.kind() == ItemKind::Decimal ||
-                          item.kind() == ItemKind::Choice || item.kind() == ItemKind::Toggle;
+                          item.kind() == ItemKind::Choice || item.isSwitch();
     if (hasValue && item.confirmFunction()) {
         json.field("press", true);
     }

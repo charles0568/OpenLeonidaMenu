@@ -10,6 +10,7 @@
  *         {"run_speed", runSpeed, runSpeedRange},
  *         {"weather", weather, weatherNames, 0},
  *         {"paint", paintColor},
+ *         {"lamp", lampColor, 0xFFD080},
  *         {"favourites", favourites},
  *         {"name", name},
  *     };
@@ -50,8 +51,9 @@ class Setting {
     constexpr Setting(const char *key, int32_t &index, const ChoiceText &text)
         : key_(key), kind_(Kind::NamedChoice), named_{.index = &index, .text = &text} {}
 
-    /* A color, which is noColor at first. */
-    constexpr Setting(const char *key, uint32_t &color) : key_(key), kind_(Kind::Color), color_(&color) {}
+    /* A color. Only one that is noColor at first can be that later on. */
+    constexpr Setting(const char *key, uint32_t &color, uint32_t initial = noColor)
+        : key_(key), kind_(Kind::Color), initial_(static_cast<int32_t>(initial)), color_(&color) {}
 
     /* An array of ids or other numbers, all 0 at first. The zeros at its end are not written to the file. */
     constexpr Setting(const char *key, List<uint32_t> numbers)
@@ -70,6 +72,8 @@ class Setting {
     /* Whether it is a toggle that is on until the user changes it. */
     [[nodiscard]] constexpr bool isOnAtFirst() const { return kind_ == Kind::Toggle && initial_ != 0; }
 
+    [[nodiscard]] constexpr bool canBeNoColor() const { return kind_ == Kind::Color && initialColor() == noColor; }
+
     /* Whether it keeps this variable. */
     [[nodiscard]] bool isFor(const void *value) const;
 
@@ -83,11 +87,13 @@ class Setting {
     void read(const char *text, size_t length) const;
 
   private:
+    [[nodiscard]] constexpr uint32_t initialColor() const { return static_cast<uint32_t>(initial_); }
+
     enum class Kind : uint8_t { Toggle, Number, Decimal, Choice, NamedChoice, Color, Numbers, Text };
 
     const char *key_;
     Kind kind_;
-    int32_t initial_ = 0; /* of a toggle or choice; the others have it in their range */
+    int32_t initial_ = 0; /* of a toggle, choice or color; the others have it in their range */
     union {
         bool *toggle_ = nullptr;
         struct {

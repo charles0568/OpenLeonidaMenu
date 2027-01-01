@@ -61,7 +61,7 @@ bool CodeHooks::install(const CodeHookBox::Request &request, uint64_t trampoline
     }
     const Bytes expected(request.code, std::min<size_t>(request.codeSize, CodeHookBox::mostCode));
     std::vector<uint8_t> now(expected.size());
-    if (expected.size() < sizeof(CallCode) || !process_.readBytes(request.place, now) ||
+    if (expected.size() < sizeof(JumpCode) || !process_.readBytes(request.place, now) ||
         !std::ranges::equal(now, expected)) {
         log("hooks: the code at ", Hex{request.place}, " is not the expected one");
         return false;

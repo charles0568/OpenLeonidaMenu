@@ -2,7 +2,11 @@
 
 #include "core/atomic.hpp"
 #include "core/host.hpp"
+#include "core/language.hpp"
+#include "core/own_pictures.hpp"
 #include "ol/memory.hpp"
+#include "ol/text.hpp"
+#include "ol/weapon_list.hpp"
 
 namespace ol {
 
@@ -10,7 +14,9 @@ namespace {
 
 constexpr uint32_t blockSize = 256; /* what a sound makes at a time */
 
-Atomic<uint16_t> replaced; /* the number of a station, 0 for none */
+static_assert(Music::mostStations == StationBox::most, "each station needs its place");
+
+Atomic<uint16_t> replaced[Music::mostStations]; /* the numbers of the game's stations, 0 for none */
 Atomic<bool> isPaused;
 
 MusicBox &box() {
@@ -93,6 +99,14 @@ float sampleOf(const SoundFrame &frame, int32_t channel, int32_t channels) {
     return static_cast<float>(channel % 2 == 0 ? frame.left : frame.right) / loudest;
 }
 
+bool isReplaced(uint16_t station) {
+    bool isOne = false;
+    for (const Atomic<uint16_t> &number : replaced) {
+        isOne = isOne || number.load() == station;
+    }
+    return isOne && station != 0;
+}
+
 } // namespace
 
 void playMusicInto(uintptr_t sound) {
@@ -101,8 +115,7 @@ void playMusicInto(uintptr_t sound) {
     constexpr uintptr_t stationAt = 0x34;
     constexpr uintptr_t channelsAt = 0x78;
 
-    const uint16_t station = replaced.load();
-    if (station == 0 || memory::read<uint16_t>(sound + stationAt) != station) {
+    if (!isReplaced(memory::read<uint16_t>(sound + stationAt))) {
         return;
     }
     const auto channels = clamp<int32_t>(memory::read<uint16_t>(sound + channelsAt), 0, mostChannels);
@@ -118,13 +131,13 @@ void playMusicInto(uintptr_t sound) {
 
 void resetMusic() {
     reader.reset();
-    replaced.store(0);
+    Music::replaceStations({});
     isPaused.store(false);
 }
 
 void stopMusic() {
     Music::stop();
-    Music::replaceStation(0);
+    Music::replaceStations({});
 }
 
 /* --- For the menu ---------------------------------------------------------------------------- */
@@ -144,9 +157,22 @@ bool isAnswered() {
     return load(box().answer.song) == box().wanted.song;
 }
 
+bool isSong(int32_t song) {
+    return song >= 0 && song < Music::songCount();
+}
+
+bool canShow(const char *text) {
+    return text[0] != '\0' && hasLettersFor(text);
+}
+
+bool isStation(int32_t station) {
+    return station >= 0 && station < Music::stationCount();
+}
+
 } // namespace
 
 void Music::readFolder() {
+    store(box().wanted.stations, box().wanted.stations + 1);
     store(box().wanted.list, box().wanted.list + 1);
 }
 
@@ -154,16 +180,55 @@ bool Music::isReadingFolder() {
     return load(box().list) != box().wanted.list;
 }
 
+int32_t Music::stationCount() {
+    return clamp(static_cast<int32_t>(load(box().stations.count)), 0, mostStations);
+}
+
+const char *Music::stationName(int32_t station) {
+    return isStation(station) ? box().stations.stations[station].name : "";
+}
+
+int32_t Music::songCountOf(int32_t station) {
+    return isStation(station) ? static_cast<int32_t>(box().stations.stations[station].songCount) : 0;
+}
+
+uint64_t Music::stationPicture(int32_t station) {
+    return isStation(station) ? ownPictureName(load(box().stations.stations[station].picture)) : 0;
+}
+
+void Music::lendPictures() {
+    lendOwnPictures();
+}
+
+int32_t Music::station() {
+    return static_cast<int32_t>(box().wanted.station);
+}
+
+void Music::chooseStation(int32_t station) {
+    if (isStation(station) && station != Music::station()) {
+        store(box().wanted.station, static_cast<uint32_t>(station));
+        store(box().wanted.list, box().wanted.list + 1);
+    }
+}
+
 int32_t Music::songCount() {
     return static_cast<int32_t>(load(box().songCount));
 }
 
 const char *Music::songName(int32_t song) {
-    return song >= 0 && song < songCount() ? box().names[song] : "";
+    return isSong(song) ? box().names[song] : "";
+}
+
+const char *Music::songTitle(int32_t song) {
+    return isSong(song) && canShow(box().tags[song].title) ? box().tags[song].title : songName(song);
+}
+
+const char *Music::songArtist(int32_t song) {
+    return isSong(song) && canShow(box().tags[song].artist) ? box().tags[song].artist : "";
 }
 
 void Music::play(int32_t song) {
-    if (song >= 0 && song < songCount()) {
+    if (isSong(song)) {
         ask(static_cast<uint32_t>(song) + 1);
     }
 }
@@ -207,8 +272,14 @@ int32_t Music::length() {
     return isAnswered() ? static_cast<int32_t>(box().answer.songSeconds) : 0;
 }
 
+void Music::replaceStations(List<const uint16_t> numbers) {
+    for (int32_t i = 0; i < mostStations; i++) {
+        replaced[i].store(numbers.contains(i) ? numbers[i] : uint16_t{0});
+    }
+}
+
 void Music::replaceStation(uint16_t number) {
-    replaced.store(number);
+    replaceStations({&number, 1});
 }
 
 } // namespace ol

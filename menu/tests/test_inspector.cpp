@@ -1,7 +1,9 @@
 #include "check.hpp"
+#include "fake_arrows.hpp"
 #include "fake_entities.hpp"
 #include "fake_natives.hpp"
 #include "recorded.hpp"
+#include "rows.hpp"
 
 #include "ol/ol.hpp"
 
@@ -54,6 +56,7 @@ void openInspector() {
     PedVehicle::use();
     Hold::use();
     Objects::use(EntityKind::Object);
+    FakeArrows::use();
     test::put(natives::rayResult, rayResult);
     test::put(
         natives::cameraPosition,
@@ -68,8 +71,8 @@ void openInspector() {
     aimed = {};
     Health::result = 250;
     test::openMenu();
-    CHECK(test::choose("Misc Menu"));
-    CHECK(test::choose("Inspector Menu"));
+    CHECK(rows::choose("Screen & sound"));
+    CHECK(rows::choose("What I look at"));
 }
 
 } // namespace
@@ -77,12 +80,14 @@ void openInspector() {
 TEST(tellsWhatIsAtTheCrosshair) {
     openInspector();
     CHECK(test::shows("-"));
+    CHECK_EQUAL(FakeArrows::inAFrame(), 0);
     put(0, EntityKind::Object, 5.0F);
     aimed = Objects::entity(0);
     test::frames(2);
+    CHECK_EQUAL(FakeArrows::inAFrame(), 1);
     CHECK(test::shows("Object"));
     CHECK(test::shows("250"));
-    CHECK(test::choose("Delete"));
+    CHECK(rows::choose("Remove"));
     CHECK_EQUAL(deleted, 1);
 }
 
@@ -92,7 +97,7 @@ TEST(leavesBuildingsAlone) {
     aimed = Objects::entity(0);
     test::frames(2);
     CHECK(!test::shows("250"));
-    CHECK(test::choose("Delete"));
+    CHECK(rows::choose("Remove"));
     CHECK_EQUAL(deleted, 0);
 }
 
@@ -102,14 +107,14 @@ TEST(keepsWhatItFound) {
     put(1, EntityKind::Object, 5.0F);
     aimed = Objects::entity(0);
     test::frames(2);
-    CHECK(test::choose("Keep this one"));
+    CHECK(rows::choose("Keep this one"));
     aimed = Objects::entity(1);
     test::frames(2);
-    CHECK(test::choose("Freeze"));
+    CHECK(rows::choose("Freeze"));
     CHECK_EQUAL(Hold::args[0].u, Objects::handle(0).lo);
-    CHECK(test::choose("Keep this one"));
+    CHECK(rows::choose("Keep this one"));
     test::frames(2);
-    CHECK(test::choose("Let go"));
+    CHECK(rows::choose("Let go"));
     CHECK_EQUAL(Hold::args[0].u, Objects::handle(1).lo);
     CHECK_EQUAL(Hold::args[2].u, 0);
 }
@@ -120,13 +125,13 @@ TEST(findsTheNearestObject) {
     put(0, EntityKind::Object, 20.0F);
     put(1, EntityKind::Object, 5.0F);
     put(2, EntityKind::Object, 10.0F);
-    CHECK(test::select("Look at"));
+    CHECK(rows::select("Look at"));
     for (int32_t i = 0; i < nearestObject; i++) {
         test::press(buttons::padRight);
     }
-    CHECK(test::choose("Freeze"));
+    CHECK(rows::choose("Freeze"));
     CHECK_EQUAL(Hold::args[0].u, Objects::handle(1).lo);
-    CHECK(test::select("Look at"));
+    CHECK(rows::select("Look at"));
     for (int32_t i = 0; i < nearestObject; i++) {
         test::press(buttons::padLeft);
     }

@@ -17,7 +17,6 @@ constexpr float safeBottom = 2052.0F;
 constexpr Item items[] = {
     Info("Plain", nullptr),
     Info("Magnet", nullptr).about("People come closer").with(nullptr),
-    Info("船", nullptr).about("車子可以一直開在水上，人走在水上"),
     Info("Sail", nullptr).about("Cars drive over water and people walk on it"),
 };
 constexpr Page page = {.title = "Page", .items = items};
@@ -37,7 +36,7 @@ class ShownPage {
     }
 
     void render() {
-        publishView(navigation_, config.theme);
+        publishView(navigation_, config.theme, updateMovement(navigation_, config.theme, Navigation::usualFrame));
         movie_.render(1);
     }
 
@@ -119,18 +118,6 @@ TEST(aLongExplanationGetsTwoLines) {
     CHECK_EQUAL(fieldsWith(">Cars drive over water and people walk on it<").size(), 1U);
 }
 
-TEST(aChineseExplanationIsDividedBetweenItsLetters) {
-    test::startWithoutHud();
-    ShownPage shown;
-    fakeGfx.letterWidth = 25.0; /* it counts bytes, three for each of these letters */
-    shown.press(buttons::padDown);
-    shown.press(buttons::padDown);
-    shown.render();
-    /* Ten letters fit, but then the second line would start with the comma. */
-    CHECK_EQUAL(timesSet(">車子可以一直開在水<"), 1);
-    CHECK_EQUAL(timesSet(">上，人走在水上<"), 1);
-}
-
 TEST(aTextThatIsMuchTooLongIsMadeSmaller) {
     test::startWithoutHud();
     ShownPage shown;
@@ -151,12 +138,13 @@ TEST(explanationsStandUnderTheMenu) {
     CHECK_EQUAL(stripOf(5).width, panel.frame.width);
 
     config.theme.hints = static_cast<int32_t>(HintPlace::Off);
-    CHECK(stripOf(5).y > panel.frame.bottom());
+    CHECK(stripOf(5).y > Panel(config.theme, 5).frame.bottom());
     CHECK(stripOf(5).y < panel.hints.bottom());
 }
 
 TEST(explanationsStandAboveALongMenu) {
     test::startWithoutHud();
+    config.theme.offsetY = 40;
     const Panel panel(config.theme, 19);
     CHECK(stripOf(19).bottom() < panel.frame.y);
     CHECK_EQUAL(stripOf(19, highest / 2.0F).bottom(), stripOf(19).bottom());

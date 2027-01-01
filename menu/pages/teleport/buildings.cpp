@@ -2,10 +2,17 @@
 
 #include "teleport/building_visit.hpp"
 #include "teleport/locations.hpp"
+#include "teleport/place_names.hpp"
 
 using namespace ol;
 
 namespace {
+
+const char *buildingGameName(const CatalogEntry &entry) {
+    return placeGameText(entry.name);
+}
+
+/* The names here are the same in every language. */
 
 /* Where the middle of each building is. The place to stand in it is searched for on arrival. */
 
@@ -162,7 +169,7 @@ Vec3 outside; /* where the player was before going in */
 void enter(const CatalogEntry &entry) {
     const Player player = Player::current();
     if (player.vehicle()) {
-        showHelp("Leave your vehicle first.");
+        showProblem("Leave your vehicle first.");
         return;
     }
     const Vec3 start = player.position();
@@ -174,7 +181,7 @@ void enter(const CatalogEntry &entry) {
 
 void leave() {
     if (outside.lengthSquared() == 0.0F) {
-        showHelp("You have not been taken into a building yet.");
+        showProblem("You have not been taken into a building yet.");
     } else if (!visit.isRunning()) {
         Player::teleport(outside);
     }
@@ -199,6 +206,8 @@ constexpr Catalog buildings = {
     .choose = enter,
     .needs = needs<BuildingVisit::needs>,
     .above = &leaveItem,
+    .areNames = true,
+    .gameNameOf = buildingGameName,
 };
 
 } // namespace

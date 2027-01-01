@@ -11,6 +11,8 @@
 | `frameSeconds()` | how long the last frame took |
 | `clockMicroseconds()` | the time since the game started |
 | `cpuTemperature()`, `chipTemperature()`, `fanSpeed()` | what the console says about itself |
+| `newestVersion()` | the newest version of your menu as a number, or why it is not known: see `update.hpp`. The loader asks for it while `config.updateCheck` is on, as it is at first |
+| `hasNewerVersion()` | whether that one is newer than your menu. `false` as long as it is not known, for whatever reason. Made for [`dotWhile`](pages.md#a-dot-for-something-new) |
 
 A game that runs at 60 frames per second counts to 300 in half the time. Use `pacedFrames()` for a wait that should be as
 long on every console, such as for a model to load. It goes up by at most one in a frame, so a game that stood still

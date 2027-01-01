@@ -13,7 +13,7 @@ constinit NearbyPick pick(EntityKind::Object);
 /* The game leaves objects asleep until something touches them. */
 void push(const Entity &object, const Vec3 &velocity) {
     menu::natives::entityHold.call(object, false);
-    menu::natives::entityWake.call(object);
+    object.wake();
     object.setVelocity(velocity);
 }
 
@@ -49,7 +49,7 @@ void goThere() {
     if (const Entity object = pick.one()) {
         Player::teleport(objectPosition(object.object()) + beside);
     } else {
-        showHelp("There is nothing nearby to use this on.");
+        showProblem("There is nothing nearby to use this on.");
     }
 }
 
@@ -67,7 +67,7 @@ void copy() {
     if (const Entity object = pick.one()) {
         spawnObject(object.model());
     } else {
-        showHelp("There is nothing nearby to use this on.");
+        showProblem("There is nothing nearby to use this on.");
     }
 }
 
@@ -125,8 +125,7 @@ NearbySwitch *const switches[] = {
 using nearbyPick::action;
 using nearbyPick::needed;
 
-constexpr const OffsetId *moveNeeds =
-    needs<nearbyActs::moveNeeds, menu::natives::entityHold, menu::natives::entityWake>;
+constexpr const OffsetId *moveNeeds = needs<nearbyActs::moveNeeds, menu::natives::entityHold, Entity::wakeNeeds>;
 
 constexpr Item items[] = {
     nearbyPick::amountItem,
@@ -136,18 +135,23 @@ constexpr Item items[] = {
     Section("Move"),
     NearbySwitch::item<carried>("Carry in front of me", moveNeeds).about("It goes with you until you switch it off"),
     action<pick, bring>("Teleport to me", needs<needed, natives::entitySetPosition>),
-    Action("Teleport me to it", goThere).needs(needs<needed, Player::teleportNeeds>),
+    Action("Teleport me to it", goThere)
+        .needs(needs<needed, Player::teleportNeeds>)
+        .about("Only you move, not the object"),
     action<pick, kick>("Kick", moveNeeds).about("It flies away from you"),
-    action<pick, jump>("Jump", moveNeeds),
+    action<pick, jump>("Jump", moveNeeds).about("It hops into the air once"),
     action<pick, launch>("Launch into the sky", moveNeeds),
-    action<pick, putOnGround>("Put on the ground", needs<needed, natives::entitySetPosition, natives::surfaceHeight>),
+    action<pick, putOnGround>("Put on the ground", needs<needed, natives::entitySetPosition, natives::surfaceHeight>)
+        .about("For one that hangs in the air"),
     NearbySwitch::item<orbiting>("Fly around me", moveNeeds).about("It circles around you, 4 m away"),
     NearbySwitch::item<pulled>("Pull to me", moveNeeds).about("It flies to you and stops 5 m away"),
-    NearbySwitch::item<floating>("No gravity", moveNeeds).about("It floats where it is"),
+    NearbySwitch::item<floating>("No gravity", moveNeeds).foundBy("zero").about("It floats where it is"),
     NearbySwitch::item<spinning>("Spin", moveNeeds),
     Section("Switches"),
-    NearbySwitch::item<frozen>("Freeze", needs<needed, menu::natives::entityHold>),
-    NearbySwitch::item<passable>("Walk through it", needs<needed, menu::natives::entityCollision>),
+    NearbySwitch::item<frozen>("Freeze", needs<needed, menu::natives::entityHold>)
+        .about("It stays where it is, also in the air"),
+    NearbySwitch::item<passable>("Walk through it", needs<needed, menu::natives::entityCollision>)
+        .about("People, vehicles and bullets pass through it too"),
     NearbySwitch::item<invisible>("Invisible", needs<needed, natives::entityVisible>),
     NearbySwitch::item<seeThrough>("See-through", needs<nearbyActs::seeThroughNeeds>),
     Section("Destroy"),
@@ -155,8 +159,8 @@ constexpr Item items[] = {
     action<pick, nearbyActs::setOnFire>("Set on fire", needs<nearbyActs::burnNeeds>),
     action<pick, nearbyActs::putOut>("Put out the fire", needs<nearbyActs::burnNeeds>),
     Section("Other"),
-    Action("Make a copy", copy).needs(needs<needed, propNeeds>),
-    action<pick, nearbyActs::remove>("Delete", needs<needed, Entity::removeNeeds>),
+    Action("Make a copy", copy).needs(needs<needed, propNeeds>).about("Puts another one next to it"),
+    action<pick, nearbyActs::remove>("Remove", needs<needed, Entity::removeNeeds>).about("Takes it out of the world"),
 };
 
 void frame() {
@@ -179,7 +183,7 @@ bool stop() {
 const Feature nearbyObjectsFeature = {.init = init, .frame = frame, .stop = stop};
 
 const Page nearbyObjectsPage = {
-    .title = "Objects nearby",
+    .title = "Objects near me",
     .items = items,
     .opened = [](const Page & /*page*/) { pick.open(); },
 };

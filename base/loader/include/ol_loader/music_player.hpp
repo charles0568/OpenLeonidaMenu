@@ -6,6 +6,7 @@
 
 #include "ol_loader/process.hpp"
 #include "ol_loader/song.hpp"
+#include "ol_loader/station_list.hpp"
 
 namespace ol::loader {
 
@@ -19,6 +20,7 @@ class MusicPlayer {
     [[nodiscard]] bool isPlaying() const { return song_.has_value(); }
 
   private:
+    void readStations(uint32_t number);
     void readFolder(uint32_t number);
     void start(const MusicBox::Wanted &wanted);
     void fill(uint32_t framesRead);
@@ -28,12 +30,14 @@ class MusicPlayer {
 
     Process process_;
     uint64_t box_;
-    std::string folder_;
+    StationList stations_;
+    std::string folder_; /* of the station that is chosen */
     std::vector<std::string> files_;
     std::optional<Song> song_;
     MusicBox::Answer answer_ = {};
     uint32_t framesWritten_ = 0;
     std::optional<uint32_t> list_; /* the last one that was read */
+    std::optional<uint32_t> stationsRead_;
 };
 
 } // namespace ol::loader

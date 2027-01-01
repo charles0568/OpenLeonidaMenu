@@ -9,8 +9,6 @@ namespace ol {
 
 namespace urls {
 
-inline constexpr char header[] = "img://0/1869375489";
-inline constexpr char footer[] = "img://0/1869375490";
 inline constexpr char blur[] = "img://0/1869375491"; /* the blurred scene */
 
 } // namespace urls
@@ -28,6 +26,11 @@ class NumberedUrl {
 
 /* A texture from the game's own icons. */
 NumberedUrl iconUrl(uint32_t icon);
+
+struct Picture;
+
+/* A GFx image with a copy of this picture, or nullptr. */
+void *newImage(const Picture &picture);
 
 /* A GFx image for one of the menu's own URLs, or nullptr. */
 void *createImage(const void *creator, const void *args, const void *url);

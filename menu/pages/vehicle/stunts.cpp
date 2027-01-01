@@ -1,5 +1,6 @@
 #include "vehicle/stunts.hpp"
 
+#include "vehicle/plane_flight.hpp"
 #include "vehicle/vehicle.hpp"
 
 using namespace ol;
@@ -131,12 +132,17 @@ static_assert(count(trickNames) == count(tricks) + 2, "one name for each trick, 
 int32_t speedLimit;
 
 int32_t balance;
-const char *const balanceNames[] = {"Off", "Wheelie", "Stoppie", "Two wheels L", "Two wheels R", nullptr};
+const char *const balanceNames[] = {"Off", "Wheelie", "Stoppie", "Two wheels, left", "Two wheels, right", nullptr};
+
+bool isStopping() {
+    const Input &input = padInput();
+    return instantStop && input.isHeld(buttons::l2) && input.isHeld(buttons::cross);
+}
 
 void runTrick() {
     const Vehicle vehicle = Player::current().vehicle();
     if (!vehicle) {
-        showHelp("Get in a vehicle first.");
+        showProblem("Get in a vehicle first.");
         return;
     }
     doTrick(vehicle, trick);
@@ -165,11 +171,14 @@ void update() {
         return;
     }
     const Input &input = padInput();
-    if (instantStop && input.isHeld(buttons::l2) && input.isHeld(buttons::cross)) {
+    if (isStopping()) {
         vehicle.setVelocity({});
     }
     if (speedLimit != 0) {
         limitSpeed(vehicle);
+    }
+    if (planeFlight::isFlying()) {
+        return;
     }
     if (spin) {
         vehicle.setSpin(0.0F, 0.0F, spinSpeed);

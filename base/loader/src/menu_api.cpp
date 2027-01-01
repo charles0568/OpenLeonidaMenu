@@ -4,8 +4,15 @@
 #include <array>
 #include <charconv>
 #include <cstddef>
+#include <span>
+#include <string_view>
 #include <utility>
 
+#include "ol/trace.hpp"
+
+#if OL_TRACE >= 1
+#include "core/trace_box.hpp"
+#endif
 #include "ol_build.hpp"
 #include "ol_loader/log.hpp"
 #include "ol_loader/picture.hpp"
@@ -69,6 +76,14 @@ class Fields {
         return value && *value >= -mostAway && *value <= mostAway;
     }
 
+    /* May be missing. */
+    bool flag(const char *name, uint32_t &out) const {
+        const auto found = fields_.find(name);
+        const bool *const isOn = found != fields_.end() ? std::get_if<bool>(&found->second) : nullptr;
+        out = isOn && *isOn ? 1 : 0;
+        return isOn || !has(name);
+    }
+
     /* A place in a list, from 0, and the number of a page of the wheel. Both may be missing. */
     bool placeInList(ApiBox::Request &out) const {
         const std::optional<double> place = count("place", 0.0);
@@ -95,8 +110,11 @@ class Fields {
 
     bool value(ApiBox::Request &out) const {
         const auto found = fields_.find("value");
-        if (found == fields_.end() || std::holds_alternative<std::string>(found->second)) {
+        if (found == fields_.end()) {
             return false;
+        }
+        if (const auto *const text = std::get_if<std::string>(&found->second)) {
+            return color(*text, out);
         }
         const bool *const isOn = std::get_if<bool>(&found->second);
         out.kind = isOn ? ApiBox::Value::Switch : ApiBox::Value::Number;
@@ -105,6 +123,17 @@ class Fields {
     }
 
   private:
+    /* Such as "#1E5BFF", or "none". */
+    static bool color(const std::string &text, ApiBox::Request &out) {
+        uint32_t color = noColor;
+        if (text != "none" && !parseColor(text.data(), text.size(), color)) {
+            return false;
+        }
+        out.kind = ApiBox::Value::Color;
+        out.value = color;
+        return true;
+    }
+
     /* Nothing for one that is missing, too small or of another kind. */
     [[nodiscard]] std::optional<double> count(const char *name, double least) const {
         constexpr double most = 1000.0;
@@ -130,7 +159,7 @@ std::optional<ApiBox::Request> requestFor(Call call, const Fields &fields) {
     case Call::Set:
     case Call::Press:
         isGood = fields.text("path", request.path, true) && fields.text("row", request.row) &&
-                 (call == Call::Press || fields.value(request));
+                 (call == Call::Press ? fields.flag("yes", request.saysYes) : fields.value(request));
         break;
     case Call::Add:
         isGood = fields.text("list", request.list) && fields.text("path", request.path, true) &&
@@ -193,6 +222,9 @@ void MenuApi::poll() {
     server_->poll();
     takeAnswer();
     passEvents();
+#if OL_TRACE >= 1
+    passTrace();
+#endif
     askNext();
 }
 
@@ -245,8 +277,13 @@ std::optional<HttpAnswer> MenuApi::handle(const HttpRequest &request) {
 HttpAnswer MenuApi::info() const {
     const bool isInGame = readNumber(offsetof(ApiBox, isInGame)) != 0;
     return {.body = R"({"api":1,"menu":)" + quoted(version::menuName) + R"(,"version":)" + quoted(version::menu) +
-                    R"(,"base":)" + quoted(version::base) + R"(,"build":)" + quoted(version::build) + R"(,"inGame":)" +
-                    (isInGame ? "true" : "false") + "}"};
+                    R"(,"base":)" + quoted(version::base) + R"(,"build":)" + quoted(version::build) +
+#if OL_TRACE >= 1
+                    R"(,"trace":)" + std::to_string(trace::level) +
+#endif
+                    R"(,"inGame":)" + (isInGame ? "true" : "false") + R"(,"frames":{"game":)" +
+                    std::to_string(readNumber(offsetof(ApiBox, gameFrames))) + R"(,"menu":)" +
+                    std::to_string(readNumber(offsetof(ApiBox, menuFrames))) + "}}"};
 }
 
 std::optional<HttpAnswer> MenuApi::enqueue(uint32_t ticket, const ApiBox::Request &request) {
@@ -333,5 +370,92 @@ void MenuApi::passEvents() {
     }
     static_cast<void>(write(offsetof(ApiBox, eventsRead), eventsRead_));
 }
+
+#if OL_TRACE >= 1
+
+namespace {
+
+std::string hex(uint64_t number) {
+    char text[20] = {};
+    const auto [end, error] = std::to_chars(text, text + sizeof text, number, 16);
+    return "\"0x" + std::string(text, end) + '"';
+}
+
+std::string hex(std::span<const uint8_t> bytes) {
+    constexpr std::string_view digits = "0123456789abcdef";
+    std::string text = "\"";
+    for (const uint8_t byte : bytes) {
+        text += digits[byte >> 4U];
+        text += digits[byte & 0xFU];
+    }
+    return text + '"';
+}
+
+std::string traceJson(const TraceBox::Record &record) {
+    using Kind = TraceBox::Kind;
+    const bool isNative = record.kind == Kind::Native;
+    const char *const kind = isNative ? "native" : record.kind == Kind::Refused ? "refused" : "write";
+    /* A native shows two arguments and a result of two parts. A write shows its first bytes. */
+    const size_t most = sizeof record.before;
+    const size_t before =
+        isNative ? std::min<size_t>(record.size, 2) * sizeof(uint64_t) : std::min<size_t>(record.size, most);
+    const size_t after = isNative ? most : before;
+    return std::string(R"({"kind":")") + kind + R"(","frame":)" + std::to_string(record.frame) + R"(,"address":)" +
+           hex(record.address) + R"(,"from":)" + hex(record.from) + R"(,"size":)" + std::to_string(record.size) +
+           R"(,"times":)" + std::to_string(record.times) + R"(,"before":)" +
+           hex(std::span(record.before, record.kind == Kind::Refused ? 0 : before)) + R"(,"after":)" +
+           hex(std::span(record.after, after)) + "}";
+}
+
+std::string countJson(const char *kind, uint32_t count) {
+    return std::string(R"({"kind":")") + kind + R"(","times":)" + std::to_string(count) + "}";
+}
+
+} // namespace
+
+uint32_t MenuApi::readTrace(size_t place) const {
+    return process_.read<uint32_t>(traceBox_ + place).value_or(0);
+}
+
+/* What the menu changed in the game, as events with the name "trace". Only a build with TRACE has any. */
+void MenuApi::passTrace() {
+    constexpr uint32_t room = TraceBox::recordCount;
+    constexpr uint32_t mostAtOnce = 256; /* the rest follows 10 ms later, and nobody waits for an answer meanwhile */
+    if (traceBox_ == 0) {
+        return;
+    }
+    const uint32_t written = readTrace(offsetof(TraceBox, written));
+    const uint32_t missed = readTrace(offsetof(TraceBox, missed));
+    if (listeners_ == 0) {
+        traceRead_ = written;
+        traceMissed_ = missed;
+        return;
+    }
+    if (missed != traceMissed_) {
+        server_->sendEvent("trace", countJson("missed", missed - traceMissed_));
+        traceMissed_ = missed;
+    }
+
+    const uint32_t first = traceRead_ % room;
+    const uint32_t count = std::min({written - traceRead_, mostAtOnce, room - first});
+    std::array<TraceBox::Record, mostAtOnce> records;
+    const std::span bytes(reinterpret_cast<uint8_t *>(records.data()), count * sizeof(TraceBox::Record));
+    if (count == 0 ||
+        !process_.readBytes(traceBox_ + offsetof(TraceBox, records) + (first * sizeof(TraceBox::Record)), bytes)) {
+        return;
+    }
+    /* The core goes on meanwhile. What it has written over by now is lost, and so is the one it may be writing over. */
+    const uint32_t waiting = readTrace(offsetof(TraceBox, written)) - traceRead_;
+    const uint32_t lost = waiting >= room ? waiting - room + 1 : 0;
+    if (lost != 0) {
+        server_->sendEvent("trace", countJson("lost", lost));
+    }
+    for (uint32_t i = lost; i < count; i++) {
+        server_->sendEvent("trace", traceJson(records[i]));
+    }
+    traceRead_ += std::max(count, lost);
+}
+
+#endif
 
 } // namespace ol::loader

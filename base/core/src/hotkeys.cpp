@@ -1,6 +1,7 @@
 #include "core/notice.hpp"
 #include "core/shortcuts.hpp"
 #include "ol/game.hpp"
+#include "ol/question.hpp"
 
 namespace ol {
 
@@ -35,17 +36,22 @@ static_assert(count(settings) == buttonCount, "every button is saved");
 
 /* --- The pages ------------------------------------------------------------------------------- */
 
-RowPath picked;       /* the row that gets a button, or empty when the player only looks at them */
-int32_t asked = none; /* the button that already has a row, which another press replaces */
+char pickTitle[80];
+LabelRoom<64> pickLabel;
+RowText pickText; /* in it */
+
+void writePickTitle(TextWriter &out) {
+    out.write("Hotkey: {1}", pickText);
+}
+
+RowPath picked; /* the row that gets a button, or empty when the player only looks at them */
 RowCopy copies[buttonCount];
 
 template <int32_t index> void showsRow(TextWriter &out) {
     if (!RowPath(saved[index])) {
-        out.append("Free");
-    } else if (asked == index) {
-        out.append(picked ? "Replace " : "Take off ", copies[index].label, "?");
+        out.write("Free");
     } else {
-        out.append(copies[index].label);
+        out.append(copies[index].text());
     }
 }
 
@@ -73,7 +79,6 @@ constexpr Item items[] = {
 static_assert(count(items) == buttonCount + 1, "every button has a row");
 
 void lookUpRows() {
-    asked = none;
     for (int32_t i = 0; i < buttonCount; i++) {
         if (const RowPath path = hotkeyPath(i)) {
             copies[i].update(path);
@@ -81,29 +86,40 @@ void lookUpRows() {
     }
 }
 
-void say(const char *start, const char *label, const char *end) {
-    char text[160];
-    showNotice(TextWriter(text).append(start, label, end).text());
+void takeOff(int32_t index) {
+    setHotkey(index, {});
+    showNotice({"R3 + R1 + {1} is free now", MenuText{hotkeyButtons[index].label}});
+}
+
+void put(int32_t index, const RowPath &path) {
+    setHotkey(index, path);
+    showNotice({"Now on R3 + R1 + {1}", MenuText{hotkeyButtons[index].label}});
+    requestBack();
+}
+
+void askToChange(int32_t index) {
+    static RowPath replacement; /* another program may open the page meanwhile, which forgets `picked` */
+    const Message text = {"R3 + R1 + {1} uses {2} now.", MenuText{hotkeyButtons[index].label}, copies[index].text()};
+    if (picked) {
+        replacement = picked;
+        ask("Replace this hotkey?", text, [index] { put(index, replacement); });
+    } else {
+        ask("Take this hotkey off?", text, [index] { takeOff(index); });
+    }
 }
 
 /* `item` is one of `items`, below the heading. */
 void choose(const Item &item) {
     const auto index = static_cast<int32_t>(&item - items) - 1;
     const RowPath now = hotkeyPath(index);
-    const char *const label = hotkeyButtons[index].label;
     if (!picked && !now) {
         showNotice("Triangle on any row of the menu gives it a hotkey");
-    } else if (now && now != picked && asked != index) {
-        asked = index;
-        say("Press Cross again to ", picked ? "replace" : "take off", " what is there");
-    } else if (!picked || now == picked) {
-        setHotkey(index, {});
-        asked = none;
-        say("R3 + R1 + ", label, " is free now");
+    } else if (now && now != picked) {
+        askToChange(index);
+    } else if (now) {
+        takeOff(index);
     } else {
-        setHotkey(index, picked);
-        say("Now on R3 + R1 + ", label, "");
-        requestBack();
+        put(index, picked);
     }
 }
 
@@ -125,13 +141,18 @@ Page hotkeysPage = {
 };
 
 Page hotkeyPickPage = {
-    .title = "Choose a hotkey",
+    .title = pickTitle,
     .items = items,
     .opened = [](const Page & /*page*/) { lookUpRows(); },
+    .isWindow = true,
+    .writeTitle = writePickTitle,
 };
 
-void pickHotkeyFor(const RowPath &path) {
+void pickHotkeyFor(const RowPath &path, RowText label) {
     picked = path;
+    pickText = pickLabel.copy(label);
+    TextWriter title(pickTitle);
+    writePickTitle(title);
     requestPage(hotkeyPickPage);
 }
 
@@ -195,15 +216,7 @@ RowUse useHotkey(const RowPath &path) {
     } else if (use.result == UsedRow::Unavailable) {
         showHelp("This does not work in this version of the game.");
     } else if (use.result == UsedRow::Changed) {
-        char text[160];
-        TextWriter out(text);
-        out.append(use.item->label(), ": ");
-        if (use.item->kind() == ItemKind::Toggle) {
-            out.append(use.item->toggle() ? "On" : "Off");
-        } else {
-            writeItemValue(*use.item, out);
-        }
-        showHelp(text);
+        showHelp([&use](TextWriter &out) { writeLabelAndValue(*use.item, out); });
     }
     return use;
 }

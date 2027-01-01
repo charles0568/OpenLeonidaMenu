@@ -3,11 +3,11 @@
 #include "core/api.hpp"
 #include "core/api_pages.hpp"
 #include "core/host.hpp"
+#include "core/notice.hpp"
 #include "ol/log.hpp"
 #include "ol/memory.hpp"
 #include "ol/native.hpp"
 #include "ol/text.hpp"
-#include "ol/translation.hpp"
 
 namespace ol {
 
@@ -17,12 +17,22 @@ constexpr uint64_t helpTime = 10'000'000; /* microseconds: about how long the ga
 constexpr float defaultFrame = 1.0F / 30.0F;
 constexpr float longestFrame = 0.1F;
 
-char lastHelp[160];
+char lastHelp[200];
 uint64_t lastHelpTime;
 
 /* The game shows every text it gets, one after the other. */
 bool isOnScreen(const char *text) {
     return sameText(lastHelp, text) && clockMicroseconds() - lastHelpTime < helpTime;
+}
+
+/* Such as ~b~, which only the help box understands. */
+bool hasCodes(const char *text) {
+    for (; *text != '\0'; text++) {
+        if (*text == '~') {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -77,7 +87,12 @@ void resetHelp() {
     lastHelp[0] = '\0';
 }
 
-bool showHelp(const char *text) {
+bool showHelp(const Message &message) {
+    const char *const text = message.english();
+    if (!hasCodes(text)) {
+        showNotice(message);
+        return !isOpeningUnseen();
+    }
     auto *const show = addresses::showHelp.function<void(uintptr_t manager, const char *text)>();
     const uintptr_t manager = memory::readPointer(addresses::helpManager.get());
     if (!show || !manager || memory::read<uint8_t>(addresses::helpEnabled.get()) == 0 || isOpeningUnseen()) {
@@ -86,7 +101,7 @@ bool showHelp(const char *text) {
     const bool isNew = !isOnScreen(text);
     noteMessage(text, isNew);
     if (isNew) {
-        show(manager, Translated(text).text());
+        show(manager, message.shown());
         TextWriter(lastHelp).append(text);
         lastHelpTime = clockMicroseconds();
     }

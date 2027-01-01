@@ -14,4 +14,10 @@ void updatePlay();
  */
 bool isGamePaused();
 
+/* Whether they stood still between the last frame and this one. */
+bool wasGamePaused();
+
+/* Also true in a version of the game where that is not known. */
+bool isPlayerAlive();
+
 } // namespace ol

@@ -62,17 +62,30 @@ constexpr uint64_t hashOf(const char *name) {
     return detail::mixBits(low) + detail::mixBits(high);
 }
 
-/* The game's hash for the keys of its texts, which it also uses for the names of weapons. */
-constexpr uint32_t textKeyOf(const char *name) {
+namespace detail {
+
+template <typename CharacterAt> constexpr uint32_t shortHashOf(const char *name, CharacterAt characterAt) {
     uint32_t hash = 0;
     for (uint64_t i = 0; name[i] != '\0'; i++) {
-        hash += static_cast<uint32_t>(detail::lowerCaseAt(name, i));
+        hash += static_cast<uint32_t>(characterAt(name, i));
         hash += hash << 10U;
         hash ^= hash >> 6U;
     }
     hash += hash << 3U;
     hash ^= hash >> 11U;
     return hash + (hash << 15U);
+}
+
+} // namespace detail
+
+/* The game's hash for the keys of its texts, which it also uses for the names of weapons. */
+constexpr uint32_t textKeyOf(const char *name) {
+    return detail::shortHashOf(name, detail::lowerCaseAt);
+}
+
+/* The same for the names of what is in a script, such as its classes and their fields. Capital letters count there. */
+constexpr uint32_t scriptNameOf(const char *name) {
+    return detail::shortHashOf(name, [](const char *text, uint64_t i) { return static_cast<uint8_t>(text[i]); });
 }
 
 } // namespace ol

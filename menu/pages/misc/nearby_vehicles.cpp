@@ -1,5 +1,7 @@
+#include "common/bring_vehicle.hpp"
 #include "misc/nearby_pages.hpp"
 #include "misc/nearby_pick.hpp"
+#include "misc/other_vehicles.hpp"
 #include "vehicle/devices.hpp"
 #include "vehicle/stunts.hpp"
 #include "vehicle/tuning.hpp"
@@ -78,18 +80,10 @@ void doTrick(const Vehicle &vehicle) {
     stunts::doTrick(vehicle, trick);
 }
 
-void bring(const Vehicle &vehicle) {
-    constexpr float distance = 6.0F; /* metres */
-    constexpr Vec3 above = {.z = 1.0F};
-    const Player player = Player::current();
-    vehicle.setPosition(alongGround(player.position(), player.forward().horizontal() * distance) + above);
-    vehicle.putOnGround();
-}
-
 /* --- The people in them ---------------------------------------------------------------------- */
 
-constexpr float driveSpeed = 20.0F;
-constexpr int32_t driveStyle = 0x104083;
+using traffic::driveSpeed;
+using traffic::driveStyle;
 
 bool isDriver(const Person &person) {
     return menu::natives::pedSeat.call<int32_t>(person) == seats::driver;
@@ -180,7 +174,7 @@ template <void (*act)(const Person &person, const Vehicle &vehicle)> void withRi
         }
     });
     if (!hasFound) {
-        showHelp("Nobody sits in it.");
+        showProblem("Nobody sits in it.");
     }
 }
 
@@ -290,35 +284,46 @@ constexpr Item items[] = {
     Section("Driving"),
     Action("Drive to me", withRiders<driveToPlayer>).needs(needs<driverNeeds>).about("Only for vehicles with a driver"),
     Action("Drive away", withRiders<driveAway>).needs(needs<driverNeeds>).about("Only for vehicles with a driver"),
-    Action("Driver out", withRiders<ejectDriver>).needs(needs<getOutNeeds>),
-    Action("Everyone out", withRiders<getOut>).needs(needs<getOutNeeds>),
+    Action("Driver out", withRiders<ejectDriver>).needs(needs<getOutNeeds>).about("The driver gets out"),
+    Action("Everyone out", withRiders<getOut>).needs(needs<getOutNeeds>).about("The driver and all passengers get out"),
+    Action("Change their vehicle", [] { traffic::changeVehicles(pick); })
+        .foundBy("swap replace model")
+        .needs(needs<traffic::changeNeeds>)
+        .about("They drive on in another one; not those of a mission or without a driver"),
+    Submenu("Their new vehicle", traffic::newVehiclePage)
+        .shows(traffic::writeNewVehicle)
+        .needs(needs<traffic::changeNeeds>)
+        .about("What they get with the row above"),
     act<speedUp>("Speed up", moveNeeds),
     act<stopAtOnce>("Stop at once", moveNeeds),
     Choice("Trick", trick, stunts::trickNames)
         .onConfirm([] { pick.each(withVehicle<doTrick>); })
         .needs(moveNeeds)
         .about("Cross lets the vehicle do it"),
-    act<bring>("Teleport to me", needs<needed, natives::entitySetPosition, natives::vehicleOnGround>),
-    act<setOnWheels>("Set on its wheels", needs<needed, natives::vehicleOnGround>),
+    act<bringVehicle>("Teleport to me", needs<needed, bringVehicleNeeds>),
+    act<setOnWheels>("Set on its wheels", needs<needed, natives::vehicleOnGround>)
+        .about("For one that lies on its side or roof"),
     Section("Destroy"),
     act<explode>("Explode", needs<needed, natives::vehicleExplode>),
     action<pick, nearbyActs::setOnFire>("Set on fire", needs<nearbyActs::burnNeeds>),
     action<pick, nearbyActs::putOut>("Put out the fire", needs<nearbyActs::burnNeeds>),
     act<launch>("Launch into the sky", moveNeeds),
     act<crash>("Crash it", moveNeeds).about("Shoots it forward very fast"),
-    act<killEngine>("Kill the engine", needs<needed, natives::vehicleSetEngineHealth>),
+    act<killEngine>("Break the engine", needs<needed, natives::vehicleSetEngineHealth>).foundBy("kill"),
     act<devices::burstTyres>("Burst the tyres", needs<needed, menu::natives::vehicleBreak>),
     act<devices::smashWindows>("Smash the windows", needs<needed, menu::natives::vehicleSmashWindow>),
-    act<devices::wreckBody>("Wreck the body", needs<needed, menu::natives::vehicleBreak>),
-    act<emptyFuel>("Empty the tank", needs<needed, natives::vehicleSetFuel>),
+    act<devices::wreckBody>("Wreck the body", needs<needed, menu::natives::vehicleBreak>)
+        .foundBy("destroy")
+        .about("It still drives, but looks like after a bad crash"),
+    act<emptyFuel>("Empty the tank", needs<needed, natives::vehicleSetFuel>).foundBy("fuel gas"),
     Section("Fix"),
-    act<repairVehicle>("Repair", needs<needed, Vehicle::repairNeeds>),
+    act<repairVehicle>("Repair", needs<needed, Vehicle::repairNeeds>).about("As good as new"),
     act<refuel>("Refuel", needs<needed, natives::vehicleSetFuel>),
     act<wash>("Wash", needs<needed, natives::vehicleWash>),
     Section("Look"),
     act<paintRandomly>("Random colour", partNeeds),
     act<customise>("Random look", partNeeds).about("Random parts, a random colour and the best performance"),
-    act<maxOut>("Max out (chrome)", partNeeds).about("The best parts and chrome"),
+    act<maxOut>("Max out", partNeeds).about("The best parts and chrome"),
     Choice("Neon underglow", neon, devices::neonNames)
         .color(devices::neonColorOf)
         .onConfirm([] { pick.each(withVehicle<useNeon>); })
@@ -331,10 +336,13 @@ constexpr Item items[] = {
     NearbySwitch::item<seeThrough>("See-through", needs<nearbyActs::seeThroughNeeds>),
     NearbySwitch::item<invisible>("Invisible", needs<needed, natives::entityVisible>),
     Section("Switches"),
-    NearbySwitch::item<frozen>("Freeze", needs<needed, menu::natives::entityHold>),
-    NearbySwitch::item<invincible>("Invincible", needs<needed, Entity::invincibleNeeds>),
-    NearbySwitch::item<solidTyres>("Bulletproof tyres", needs<needed, menu::natives::vehicleTyresBurst>),
-    NearbySwitch::item<locked>("Lock the doors", needs<needed, menu::natives::vehicleLock>),
+    NearbySwitch::item<frozen>("Freeze", needs<needed, menu::natives::entityHold>)
+        .about("It stays where it is, also in the air"),
+    NearbySwitch::item<invincible>("Invincible", needs<needed, Entity::invincibleNeeds>).about("Nothing can damage it"),
+    NearbySwitch::item<solidTyres>("Bulletproof tyres", needs<needed, menu::natives::vehicleTyresBurst>)
+        .about("Nothing can burst them"),
+    NearbySwitch::item<locked>("Lock the doors", needs<needed, menu::natives::vehicleLock>)
+        .about("Nobody gets in, not even you"),
     NearbySwitch::item<open>("Open the doors",
                              needs<needed, menu::natives::vehicleOpenDoor, menu::natives::vehicleShutDoor>),
     NearbySwitch::item<lit>("Headlights on", needs<needed, menu::natives::vehicleSetLights>),
@@ -342,28 +350,30 @@ constexpr Item items[] = {
     NearbySwitch::item<honking>("Honk", needs<needed, menu::natives::vehicleHonk, menu::natives::vehicleStopHonking>),
     NearbySwitch::item<alarm>("Alarm", needs<needed, menu::natives::vehicleStartAlarm, menu::natives::vehicleSetAlarm>),
     NearbySwitch::item<siren>("Siren", needs<needed, menu::natives::vehicleSiren>),
-    NearbySwitch::item<floating>("No gravity", moveNeeds).about("It floats where it is"),
+    NearbySwitch::item<floating>("No gravity", moveNeeds).foundBy("zero").about("It floats where it is"),
     NearbySwitch::item<spinning>("Spin", moveNeeds),
     NearbySwitch::item<pulled>("Pull to me", moveNeeds).about("It flies to you and stops 5 m away"),
     Section("Other"),
-    action<pick, nearbyActs::remove>("Delete", needs<needed, Entity::removeNeeds>),
+    action<pick, nearbyActs::remove>("Remove", needs<needed, Entity::removeNeeds>).about("Takes it out of the world"),
 };
 
 void frame() {
     pick.update(items);
     gettingOut.update();
+    traffic::update();
     NearbySwitch::updateAll(switches);
 }
 
 void init() {
     pick.forget();
     gettingOut.forget();
+    traffic::forget();
     NearbySwitch::forgetAll(switches);
 }
 
 bool stop() {
     NearbySwitch::switchOffAll(switches);
-    return true;
+    return traffic::stop();
 }
 
 } // namespace
@@ -371,7 +381,7 @@ bool stop() {
 const Feature nearbyVehiclesFeature = {.init = init, .frame = frame, .stop = stop};
 
 const Page nearbyVehiclesPage = {
-    .title = "Vehicles nearby",
+    .title = "Vehicles near me",
     .items = items,
     .opened = [](const Page & /*page*/) { pick.open(); },
 };

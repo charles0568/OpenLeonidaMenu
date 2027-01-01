@@ -1,5 +1,6 @@
-#include "ol/translation.hpp"
+#include "core/translation.hpp"
 
+#include "core/language_box.hpp"
 #include "ol/text.hpp"
 
 namespace ol {
@@ -8,48 +9,123 @@ namespace {
 
 const Translation *current;
 
-constexpr bool isDigit(char letter) {
-    return letter >= '0' && letter <= '9';
-}
-
-constexpr bool isLetter(char letter) {
-    return (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z');
+const Translation *load() {
+    return __atomic_load_n(&current, __ATOMIC_ACQUIRE);
 }
 
 bool hasLetters(const char *text) {
     for (; *text != '\0'; text++) {
-        if (isLetter(*text)) {
+        if ((*text >= 'a' && *text <= 'z') || (*text >= 'A' && *text <= 'Z')) {
             return true;
         }
     }
     return false;
 }
 
-/* FNV-1a, as in make_tables.py. */
-class Hash {
-  public:
-    void add(char letter) {
-        constexpr uint64_t prime = 0x100000001B3;
-        value_ = (value_ ^ static_cast<uint8_t>(letter)) * prime;
+/* In the section for this place first. */
+const char *findText(const Translation &translation, const char *text, const NumbersOf &numbers, TextContext context) {
+    if (context != TextContext()) {
+        if (const char *found = translation.find(keyOf(text, numbers, context))) {
+            return found;
+        }
     }
+    return translation.find(keyOf(text, numbers));
+}
 
-    [[nodiscard]] uint64_t value() const { return value_; }
+/* The section for what is a Name: most languages keep those, but some write vehicles in their own letters. */
+constexpr TextContext names = hashOfContext("names");
 
-  private:
-    uint64_t value_ = 0xCBF29CE484222325;
-};
+/* Where a name that has two parts, such as "Baller - Style 2", is cut, or nullptr. */
+const char *secondPartOf(const char *name) {
+    for (const char *at = name; *at != '\0'; at++) {
+        if (at > name && at[0] == ' ' && at[1] == '-' && at[2] == ' ') {
+            return at;
+        }
+    }
+    return nullptr;
+}
 
-/* nullptr when it is not in the table. */
-const char *find(const Translation &translation, uint64_t key) {
+/* Where what stands behind the words of a text starts, such as " (12 m)" and ", 3", or nullptr. */
+const char *tailOf(const char *text, const NumbersOf &numbers) {
+    constexpr int32_t mostLetters = 2; /* of a unit */
+    if (numbers.count() == 0) {
+        return nullptr;
+    }
+    int32_t letters = 0;
+    for (const char *at = numbers[0].first; *at != '\0'; at++) {
+        const bool isLetter = (*at >= 'a' && *at <= 'z') || (*at >= 'A' && *at <= 'Z');
+        letters = isLetter ? letters + 1 : 0;
+        if (letters > mostLetters) {
+            return nullptr;
+        }
+    }
+    const char *tail = numbers[0].first;
+    while (tail > text && (tail[-1] == ' ' || tail[-1] == '(' || tail[-1] == ',' || tail[-1] == ':')) {
+        tail--;
+    }
+    return tail > text && tail < numbers[0].first ? tail : nullptr;
+}
+
+} // namespace
+
+Letters lettersOf(const char *text) {
+    constexpr uint8_t kana = 0xE3;
+    constexpr uint8_t firstKorean = 0xEA;
+    constexpr uint8_t lastKorean = 0xED;
+    Letters letters = Letters::European;
+    for (; *text != '\0'; text++) {
+        const auto byte = static_cast<uint8_t>(*text);
+        if (byte == kana) {
+            return Letters::Japanese;
+        }
+        if (byte >= firstKorean && byte <= lastKorean) {
+            return Letters::Korean;
+        }
+        letters = isWideLetter(text) ? Letters::Chinese : letters;
+    }
+    return letters;
+}
+
+Translation Translation::in(const uint8_t *table, size_t size) {
+    TranslationHeader header = {};
+    if (size < sizeof header) {
+        return {};
+    }
+    __builtin_memcpy(&header, table, sizeof header);
+    const uint64_t wanted = sizeof header + (uint64_t{header.keyCount} * (sizeof(uint64_t) + sizeof(uint32_t))) +
+                            (uint64_t{header.contextCount} * sizeof(uint64_t)) + header.textSize;
+    if (header.keyCount == 0 || header.textSize == 0 || wanted > size || table[wanted - 1] != 0) {
+        return {};
+    }
+    Translation out;
+    const auto *const keys = reinterpret_cast<const uint64_t *>(table + sizeof header);
+    out.keys_ = {keys, static_cast<int32_t>(header.keyCount)};
+    out.contexts_ = {keys + header.keyCount, static_cast<int32_t>(header.contextCount)};
+    out.places_ = reinterpret_cast<const uint32_t *>(keys + header.keyCount + header.contextCount);
+    out.texts_ = reinterpret_cast<const char *>(out.places_ + header.keyCount);
+    out.textSize_ = header.textSize;
+    return out;
+}
+
+bool Translation::hasContext(TextContext context) const {
+    // NOLINTNEXTLINE(readability-use-anyofallof): there is no standard library here
+    for (const uint64_t each : contexts_) {
+        if (TextContext{each} == context) {
+            return true;
+        }
+    }
+    return false;
+}
+
+const char *Translation::find(uint64_t key) const {
     int32_t first = 0;
-    int32_t end = translation.keys.size();
+    int32_t end = keys_.size();
     while (first < end) {
         const int32_t middle = first + ((end - first) / 2);
-        const uint64_t found = translation.keys[middle];
-        if (found == key) {
-            return translation.letters + translation.places[middle];
+        if (keys_[middle] == key) {
+            return places_[middle] < textSize_ ? texts_ + places_[middle] : nullptr;
         }
-        if (found < key) {
+        if (keys_[middle] < key) {
             first = middle + 1;
         } else {
             end = middle;
@@ -58,166 +134,114 @@ const char *find(const Translation &translation, uint64_t key) {
     return nullptr;
 }
 
-const char *findWhole(const Translation &translation, const char *text) {
-    Hash hash;
-    for (; *text != '\0'; text++) {
-        hash.add(*text);
-    }
-    return find(translation, hash.value());
-}
-
-/* For a text with numbers in it, each of which is # in the table. */
-bool writeWithNumbers(const Translation &translation, const char *text, TextWriter &out) {
-    Hash hash;
-    bool hasNumber = false;
-    for (const char *at = text; *at != '\0';) {
-        if (*at == '#') {
-            return false;
-        }
-        if (!isDigit(*at)) {
-            hash.add(*at++);
-            continue;
-        }
-        hasNumber = true;
-        hash.add('#');
-        while (isDigit(*at)) {
-            at++;
-        }
-    }
-    const char *to = hasNumber ? find(translation, hash.value()) : nullptr;
-    if (!to) {
-        return false;
-    }
-    for (; *to != '\0'; to++) {
-        if (*to != '#') {
-            out.append(*to);
-            continue;
-        }
-        while (*text != '\0' && !isDigit(*text)) {
-            text++;
-        }
-        while (isDigit(*text)) {
-            out.append(*text++);
-        }
-    }
-    return true;
-}
-
-bool writeSimple(const Translation &translation, const char *text, TextWriter &out) {
-    if (const char *whole = findWhole(translation, text)) {
-        out.append(whole);
-        return true;
-    }
-    return writeWithNumbers(translation, text, out);
-}
-
-constexpr int32_t mostParts = 3;
-
-struct Part {
-    const char *first = nullptr;
-    size_t length = 0;
-};
-
-constexpr bool isPart(const char *pattern) {
-    return pattern[0] == '{' && pattern[1] == '}';
-}
-
-/* Whether the text goes on like the pattern, up to its next part. Returns how many letters that are, or -1. */
-int32_t lengthOfSame(const char *text, const char *pattern) {
-    int32_t length = 0;
-    while (pattern[length] != '\0' && !isPart(pattern + length)) {
-        if (text[length] != pattern[length]) {
-            return -1;
-        }
-        length++;
-    }
-    return length;
-}
-
-/* Finds what stands for each {} of the pattern. */
-bool matches(const char *text, const char *pattern, Part (&parts)[mostParts]) {
-    int32_t count = 0;
-    int32_t same = lengthOfSame(text, pattern);
-    if (same < 0) {
-        return false;
-    }
-    text += same;
-    pattern += same;
-    while (isPart(pattern)) {
-        pattern += 2;
-        if (count == mostParts) {
-            return false;
-        }
-        Part &part = parts[count++];
-        part.first = text;
-        same = -1;
-        while (*text != '\0') {
-            text++;
-            same = lengthOfSame(text, pattern);
-            /* What ends the pattern has to end the text too. */
-            if (same >= 0 && (isPart(pattern + same) || text[same] == '\0')) {
-                break;
-            }
-            same = -1;
-        }
-        if (same < 0) {
-            return false;
-        }
-        part.length = static_cast<size_t>(text - part.first);
-        text += same;
-        pattern += same;
-    }
-    return *text == '\0' && *pattern == '\0';
-}
-
-bool writeWithParts(const Translation &translation, const char *text, TextWriter &out) {
-    for (const TranslatedPattern &pattern : translation.patterns) {
-        Part parts[mostParts];
-        if (!matches(text, pattern.from, parts)) {
-            continue;
-        }
-        int32_t next = 0;
-        for (const char *to = pattern.to; *to != '\0'; to++) {
-            if (!isPart(to)) {
-                out.append(*to);
-                continue;
-            }
-            to++;
-            char part[200];
-            copyText(part, sizeof part, parts[next].first, parts[next].length);
-            next++;
-            if (!writeSimple(translation, part, out)) {
-                out.append(part);
-            }
-        }
-        return true;
-    }
-    return false;
-}
-
-} // namespace
-
 void useTranslation(const Translation *translation) {
     __atomic_store_n(&current, translation, __ATOMIC_RELEASE);
 }
 
-bool isTranslated() {
-    return __atomic_load_n(&current, __ATOMIC_ACQUIRE) != nullptr;
+const Translation *currentTranslation() {
+    return load();
 }
 
-Translated::Translated(const char *text) : text_(text) {
-    const Translation *const translation = __atomic_load_n(&current, __ATOMIC_ACQUIRE);
-    if (!translation || !text || !hasLetters(text)) {
-        return;
+bool hasOwnNames() {
+    const Translation *const translation = load();
+    return translation && translation->hasContext(names);
+}
+
+const char *shownText(const char *english, const char *context) {
+    const Translation *const translation = load();
+    const char *const found = translation ? findText(*translation, english, NumbersOf(english),
+                                                     context ? hashOfContext(context) : TextContext())
+                                          : nullptr;
+    return found ? found : english;
+}
+
+/* --- Writing ---------------------------------------------------------------------------------- */
+
+ShownWriter::ShownWriter(char *buffer, size_t capacity, TextContext context)
+    : TextWriter(buffer, capacity, load(), context) {}
+
+TextWriter &TextWriter::append(const MenuText &text) {
+    if (!translation_ || !hasLetters(text.english)) {
+        return append(text.english);
     }
-    if (const char *whole = findWhole(*translation, text)) {
-        text_ = whole;
-        return;
+    const TextContext named = text.context ? hashOfContext(text.context) : TextContext();
+    const TextContext context = named != TextContext() && translation_->hasContext(named) ? named : context_;
+    const NumbersOf numbers(text.english);
+    const char *found = findText(*translation_, text.english, numbers, context);
+    if (!found) {
+        const char *const tail = tailOf(text.english, numbers);
+        char words[128];
+        if (!tail || static_cast<size_t>(tail - text.english) >= sizeof words) {
+            return append(text.english);
+        }
+        copyText(words, sizeof words, text.english, static_cast<size_t>(tail - text.english));
+        found = findText(*translation_, words, NumbersOf(words), context);
+        return append(found ? found : static_cast<const char *>(words)).append(tail);
     }
-    TextWriter out(buffer_);
-    if (writeWithNumbers(*translation, text, out) || writeWithParts(*translation, text, out)) {
-        text_ = buffer_;
+    return appendWith(found, numbers);
+}
+
+/* With the numbers in the places of {1}, {2} and so on. */
+TextWriter &TextWriter::appendWith(const char *found, const NumbersOf &numbers) {
+    while (*found != '\0') {
+        const int32_t part = partAt(found);
+        if (part > 0 && part <= numbers.count()) {
+            for (int32_t i = 0; i < numbers[part - 1].length; i++) {
+                append(numbers[part - 1].first[i]);
+            }
+            found += partSize;
+            continue;
+        }
+        found = appendLetter(found);
     }
+    return *this;
+}
+
+/* Only from the section for names, so that what the player typed is never taken for a text of the menu. */
+TextWriter &TextWriter::append(Name name) {
+    if (!translation_ || !name.text || !translation_->hasContext(names)) {
+        return append(name.text);
+    }
+    const NumbersOf numbers(name.text);
+    if (const char *const found = translation_->find(keyOf(name.text, numbers, names))) {
+        return appendWith(found, numbers);
+    }
+    const char *const second = secondPartOf(name.text);
+    char first[64];
+    if (!second || static_cast<size_t>(second - name.text) >= sizeof first) {
+        return append(name.text);
+    }
+    constexpr int32_t cutSize = 3; /* " - " */
+    copyText(first, sizeof first, name.text, static_cast<size_t>(second - name.text));
+    return append(Name{first}).append(" - ").append(Name{second + cutSize});
+}
+
+TextWriter &TextWriter::append(const RowText &text) {
+    if (text.kind() == RowText::Kind::Menu) {
+        return append(MenuText{text.text()});
+    }
+    if (text.kind() == RowText::Kind::Name) {
+        return append(Name{text.text()});
+    }
+    const bool isShown = translation_ && text.kind() == RowText::Kind::Written;
+    return append(isShown ? text.text() + textLength(text.text()) + 1 : text.text());
+}
+
+TextWriter &TextWriter::writeParts(const char *english, const TextParts &parts) {
+    if (parts.count() == 0) {
+        return append(MenuText{english});
+    }
+    const char *const found = translation_ ? findText(*translation_, english, NumbersOf(english), context_) : nullptr;
+    for (const char *at = found ? found : english; *at != '\0';) {
+        const int32_t part = partAt(at);
+        if (part > 0 && part <= parts.count()) {
+            append(parts[part - 1]);
+            at += partSize;
+        } else {
+            at = appendLetter(at);
+        }
+    }
+    return *this;
 }
 
 } // namespace ol

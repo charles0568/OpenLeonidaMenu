@@ -1,5 +1,6 @@
 #include "weapon/aim_targets.hpp"
 
+#include "common/camera_turn.hpp"
 #include "common/fight.hpp"
 #include "common/skeleton.hpp"
 
@@ -10,11 +11,6 @@ namespace {
 constexpr float searchSeconds = 0.1F; /* between two searches */
 constexpr float checkSeconds = 0.1F;  /* between two looks for walls at the same one */
 
-float withinHalfTurn(float angle) {
-    const float turned = withinTurn(angle);
-    return turned > pi ? turned - fullTurn : turned;
-}
-
 bool isWanted(const Person &person) {
     if (!person.isAlive() || !person.isOut()) {
         return false;
@@ -22,7 +18,7 @@ bool isWanted(const Person &person) {
     const PersonGroup group = groupOf(person);
     return group != PersonGroup::Player && (targetRules.police || group != PersonGroup::Police) &&
            (targetRules.animals || !person.isAnimal()) && (targetRules.inVehicles || !person.vehicle()) &&
-           (!targetRules.enemiesOnly || isEnemy(person));
+           (!targetRules.enemiesOnly || isAgainstPlayer(person));
 }
 
 /* With the real bones, so it also fits people who sit or crouch. */
@@ -206,7 +202,7 @@ void TargetList::search(const Gaze &gaze, float widest) {
                 target = known;
             }
         }
-        target.isEnemy = isEnemy(person);
+        target.isEnemy = isAgainstPlayer(person);
         target.aimFrom(gaze);
         targets_.add(target);
     };

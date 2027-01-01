@@ -21,24 +21,14 @@ using Turn = LoaderLock::Turn;
 
 constexpr uint64_t otherTool = 0xA00005670;
 
-/* What the game has in the places that the menu changes. */
-struct Places {
-    std::array<uint64_t, slots.size()> routines = {};
-    std::array<CallCode, calls.size()> code = {};
+/* What the game has in the slots that the menu changes. */
+using Places = std::array<uint64_t, slots.size()>;
 
-    bool operator==(const Places &) const = default;
-
-    static Places of(const HiddenGame &game) {
-        Places places;
-        std::ranges::transform(slots, places.routines.begin(), [&](AddressId slot) { return game.get(slot); });
-        return places;
-    }
-    static Places of(const ReadableGame &game) {
-        Places places = of(static_cast<const HiddenGame &>(game));
-        std::ranges::transform(calls, places.code.begin(), [&](AddressId call) { return game.codeAt(call); });
-        return places;
-    }
-};
+Places placesOf(const HiddenGame &game) {
+    Places places = {};
+    std::ranges::transform(slots, places.begin(), [&](AddressId slot) { return game.get(slot); });
+    return places;
+}
 
 /* A loader whose menu is in a game, and another one that waits. The test acts for the core. */
 class Reload {
@@ -65,7 +55,7 @@ class Reload {
     Reload &operator=(const Reload &) = delete;
 
     void sendAnother() {
-        newcomer_ = std::thread([this] { turn_ = LoaderLock(path_.c_str()).waitForTurn(); });
+        newcomer_ = std::thread([this] { turn_ = LoaderLock(path_.c_str()).waitForTurn({.standstill = 0ms}); });
         while (!lock_->isAsked()) {
             std::this_thread::sleep_for(1ms);
         }
@@ -122,15 +112,15 @@ void leave(Reload &reload) {
 TEST(aHiddenGameGetsAllOfItBack) {
     for (const Build &build : builds) {
         const HiddenGame hidden(build);
-        const Places before = Places::of(hidden);
+        const Places before = placesOf(hidden);
         const auto trampolines = std::make_unique<std::array<Trampolines, 2>>();
         const LoadedCore core = coreWith((*trampolines)[0]);
         Reload reload(hidden, core);
         CHECK(leadsToCore(hidden.game(), core.trampolines));
-        CHECK(!(Places::of(hidden) == before));
+        CHECK(placesOf(hidden) != before);
         reload.sendAnother();
         leave(reload);
-        CHECK(Places::of(hidden) == before);
+        CHECK(placesOf(hidden) == before);
         CHECK(!leadsToCore(hidden.game(), core.trampolines));
         CHECK(reload.finish(true) == Turn::MadeRoom);
 
@@ -145,12 +135,12 @@ TEST(aHiddenGameGetsAllOfItBack) {
 TEST(aReadableGameGetsAllOfItBack) {
     for (const Build &build : builds) {
         const ReadableGame readable(build);
-        const Places before = Places::of(readable);
+        const Places before = placesOf(readable);
         Reload reload(readable, readable.core());
-        CHECK(!(Places::of(readable).code == before.code));
+        CHECK(placesOf(readable) != before);
         reload.sendAnother();
         leave(reload);
-        CHECK(Places::of(readable) == before);
+        CHECK(placesOf(readable) == before);
         CHECK(reload.finish(true) == Turn::MadeRoom);
     }
 }
@@ -158,28 +148,27 @@ TEST(aReadableGameGetsAllOfItBack) {
 TEST(aSlotThatAnotherToolTookStays) {
     for (const Build &build : builds) {
         const HiddenGame hidden(build);
-        Places expected = Places::of(hidden);
+        Places expected = placesOf(hidden);
         const auto trampolines = std::make_unique<Trampolines>();
         Reload reload(hidden, coreWith(*trampolines));
         hidden.put(addresses::padSlot, otherTool);
-        *std::ranges::find(expected.routines, HiddenGame::systemRoutine) = otherTool;
+        *std::ranges::find(expected, HiddenGame::systemRoutine) = otherTool;
         reload.sendAnother();
         leave(reload);
-        CHECK(Places::of(hidden) == expected);
+        CHECK(placesOf(hidden) == expected);
         CHECK(reload.finish(true) == Turn::MadeRoom);
     }
 }
 
-TEST(aCallThatAnotherToolTookStays) {
+TEST(theScriptsThatAnotherToolTookStayInAReadableGame) {
     const ReadableGame readable;
-    Places expected = Places::of(readable);
+    Places expected = placesOf(readable);
     Reload reload(readable, readable.core());
-    const uint64_t place = readable.game().address(calls[1]);
-    expected.code[1] = encodeJump(place, place + 0x1000);
-    readable.putCode(calls[1], expected.code[1]);
+    readable.put(addresses::scriptSlot, otherTool);
+    *std::ranges::find(expected, readable.game().address(addresses::scriptRoutine)) = otherTool;
     reload.sendAnother();
     leave(reload);
-    CHECK(Places::of(readable) == expected);
+    CHECK(placesOf(readable) == expected);
     CHECK(reload.finish(true) == Turn::MadeRoom);
 }
 
@@ -187,7 +176,7 @@ TEST(theMenuStaysWhenItsCoreDoesNotAnswer) {
     const HiddenGame hidden(builds[0]);
     const auto trampolines = std::make_unique<Trampolines>();
     Reload reload(hidden, coreWith(*trampolines), 20ms);
-    const Places before = Places::of(hidden);
+    const Places before = placesOf(hidden);
     reload.sendAnother();
     CHECK(!reload.poll());
     CHECK_EQUAL(reload.box.isAsked, 1);
@@ -195,7 +184,7 @@ TEST(theMenuStaysWhenItsCoreDoesNotAnswer) {
     CHECK(!reload.poll());
     CHECK_EQUAL(reload.box.isAsked, 0);
     CHECK(reload.finish(false) == Turn::NotNow);
-    CHECK(Places::of(hidden) == before);
+    CHECK(placesOf(hidden) == before);
     CHECK(!reload.poll());
     CHECK_EQUAL(reload.box.isAsked, 0);
 }
@@ -221,7 +210,7 @@ TEST(aCoreThatNoticesInTimeStays) {
     const HiddenGame hidden(builds[0]);
     const auto trampolines = std::make_unique<Trampolines>();
     Reload reload(hidden, coreWith(*trampolines));
-    const Places before = Places::of(hidden);
+    const Places before = placesOf(hidden);
     reload.sendAnother();
     reload.poll();
     reload.box.stage = Stage::Leaving;
@@ -229,13 +218,13 @@ TEST(aCoreThatNoticesInTimeStays) {
     reload.box.stage = Stage::Here;
     CHECK(!reload.poll());
     CHECK(reload.finish(false) == Turn::NotNow);
-    CHECK(Places::of(hidden) == before);
+    CHECK(placesOf(hidden) == before);
 }
 
 TEST(theCodeOfTheGameComesBackToo) {
     const ReadableGame readable;
     Reload reload(readable, readable.core());
-    const uint64_t place = readable.game().address(addresses::lockAcquire) + 0x1000;
+    const uint64_t place = readable.game().address(addresses::scriptRoutine) + 0x1000;
     const auto *const code = reinterpret_cast<const uint8_t *>(place);
     reload.installCodeHook(place, readable.core().trampolines + LoadedCore::trampolinesSize);
     CHECK_EQUAL(code[0], 0xe9);
@@ -248,9 +237,9 @@ TEST(theCodeOfTheGameComesBackToo) {
 TEST(theMenuStaysWhenAnotherToolChangedTheSameCode) {
     const ReadableGame readable;
     Reload reload(readable, readable.core());
-    const uint64_t place = readable.game().address(addresses::lockAcquire) + 0x1000;
+    const uint64_t place = readable.game().address(addresses::scriptRoutine) + 0x1000;
     reload.installCodeHook(place, readable.core().trampolines + LoadedCore::trampolinesSize);
-    const CallCode others = encodeJump(place, place + 0x2000);
+    const JumpCode others = encodeJump(place, place + 0x2000);
     std::ranges::copy(others, reinterpret_cast<uint8_t *>(place));
     reload.sendAnother();
     CHECK(!reload.poll());

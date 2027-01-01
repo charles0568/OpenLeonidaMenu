@@ -13,7 +13,7 @@ namespace {
 /* --- Camera shake ---------------------------------------------------------------------------- */
 
 int32_t shake;
-int32_t shakeAmount;
+int32_t shakeAmount; /* percent */
 
 constexpr const char *shakeNames[] = {"Off", "Hand", "Drunk", nullptr};
 constexpr uint32_t shakes[] = {0, 0xec6aa82d, 0x38208c89};
@@ -26,7 +26,7 @@ void stopShake() {
 /* The game ends it by itself after a while. */
 void keepShaking() {
     if (!menu::natives::cameraShaking.call<bool>()) {
-        menu::natives::cameraShake.call(shakes[shake], static_cast<float>(shakeAmount) / 10.0F);
+        menu::natives::cameraShake.call(shakes[shake], static_cast<float>(shakeAmount) / 100.0F);
     }
 }
 
@@ -134,6 +134,7 @@ void openEffects(const Page & /*page*/) {
         .groups = workingEffects(),
         .choose = [](const CatalogEntry &entry) { chosenEffect = static_cast<uint32_t>(entry.id); },
         .needs = needs<effectNeeds>,
+        .areNames = true,
     };
     effects.open(allEffectsPage);
 }
@@ -142,29 +143,34 @@ Page allEffectsPage = {.title = "All screen effects", .opened = openEffects, .ke
 
 void writeChosenEffect(TextWriter &out) {
     const char *const name = nameIn(screenEffectGroups, chosenEffect);
-    out.append(name ? name : "None");
+    out.append(name ? RowText(Name{name}) : "None");
 }
 
-constexpr IntRange amountRange = {.min = 1, .max = 30, .step = 1, .initial = 10};
+constexpr IntRange amountRange = {.min = 10, .max = 300, .step = 10, .initial = 100};
 constexpr IntRange strengthRange = {.min = 10, .max = 100, .step = 10, .initial = 100};
 
 constexpr Setting settings[] = {
-    {"shake_amount", shakeAmount, amountRange},
+    {"shake_strength", shakeAmount, amountRange},
     {"screen_effect_strength", effectStrength, strengthRange},
 };
 
 constexpr const OffsetId *shakeNeeds =
     needs<menu::natives::cameraShake, menu::natives::cameraShaking, menu::natives::cameraStopShake>;
 
-constexpr Item viewItems[] = {
-    Submenu("Player Camera", playerCameraPage),
-    Submenu("Camera", cameraPage),
-    Choice("Camera shake", shake, shakeNames).onChange(stopShake).needs(shakeNeeds),
-    Number("Shake amount", shakeAmount, amountRange).onChange(stopShake).needs(shakeNeeds).about("For Camera shake"),
+constexpr Item shakeItems[] = {
+    Choice("Camera shake", shake, shakeNames)
+        .onChange(stopShake)
+        .needs(shakeNeeds)
+        .about("The camera shakes all the time"),
+    Number("Shake strength", shakeAmount, amountRange, "%")
+        .partOf([] { return shake != 0; })
+        .onChange(stopShake)
+        .needs(shakeNeeds)
+        .about("How hard the camera shakes; 100% is normal"),
 };
 
-constexpr Item effectItems[] = {
-    Toggle("Night vision", nightVision).needs(needs<effectNeeds>),
+constexpr Item screenEffectItems[] = {
+    Toggle("Night vision", nightVision).needs(needs<effectNeeds>).about("You can see in the dark"),
     Toggle("Night vision goggles", nightGoggles)
         .needs(needs<effectNeeds, Clothes::needs>)
         .about("Your character wears them too, and gets the hat or glasses back later"),
@@ -172,13 +178,12 @@ constexpr Item effectItems[] = {
     Toggle("Drunk mode", drunk)
         .needs(needs<effectNeeds, menu::natives::pedDrunk>)
         .about("You walk as if you were drunk, and the picture shows it"),
-    Section("All screen effects"),
     Submenu("All screen effects", allEffectsPage)
         .shows(writeChosenEffect)
         .about("Every effect of the game; only one at a time"),
-    Number("Strength", effectStrength, strengthRange, "%")
+    Number("Effect strength", effectStrength, strengthRange, "%")
         .about("How strong the screen effect is, also for night vision"),
-    Action("Stop screen effect", [] { chosenEffect = noEffect; }),
+    Action("Stop screen effect", [] { chosenEffect = noEffect; }).about("Ends the one from All screen effects"),
 };
 
 } // namespace
@@ -187,5 +192,5 @@ bool aimNightVision;
 
 const Feature viewFeature = {.settings = settings, .frame = frame};
 
-const Page viewPage = {.title = "View & Camera", .items = viewItems};
-const Page effectsPage = {.title = "Screen Effects", .items = effectItems};
+const Rows shakeRows = shakeItems;
+const Rows screenEffectRows = screenEffectItems;

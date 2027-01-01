@@ -37,7 +37,7 @@ constexpr Item items[] = {
 | `refillArmour()` | false when they wear none |
 | `kill()`, `revive()` | |
 | `inventory()` | weapons and items: see [inventory.md](inventory.md) |
-| `clothes()`, `wear(outfit)`, `wearEdited(outfit)` | see [clothes.md](clothes.md) |
+| `clothes()`, `outfit()`, `wear(outfit)`, `wearEdited(outfit)` | see [clothes.md](clothes.md) |
 | `vehicle()`, `enter(vehicle, seat)`, `setStaysInSeat(on)` | |
 | `walkTo(place, pace)`, `attack(target)`, `stop()` | what they do next |
 | `followPlayer()`, `stopFollowing()` | |

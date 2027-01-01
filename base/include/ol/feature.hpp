@@ -38,6 +38,8 @@ struct Feature {
 struct MenuDefinition {
     const Page &firstPage;
     List<const Feature *const> features;
+
+    void (*prepare)() = nullptr; /* once, before anything looks at the pages: for pages that are put together first */
 };
 
 /* Provided by menu/main.cpp. */

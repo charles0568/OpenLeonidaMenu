@@ -76,16 +76,18 @@ void LoaderLock::write() const {
     static_cast<void>(pwrite(file_, &own_, sizeof own_, 0));
 }
 
-uint32_t LoaderLock::asked() const {
+uint32_t LoaderLock::readNumber(off_t place) const {
     uint32_t number = 0;
-    return pread(file_, &number, sizeof number, askedAt) == static_cast<ssize_t>(sizeof number) ? number : 0;
+    return pread(file_, &number, sizeof number, place) == static_cast<ssize_t>(sizeof number) ? number : 0;
 }
 
-void LoaderLock::ask(uint32_t number) const {
-    static_cast<void>(pwrite(file_, &number, sizeof number, askedAt));
+void LoaderLock::writeNumber(off_t place, uint32_t number) const {
+    static_cast<void>(pwrite(file_, &number, sizeof number, place));
 }
 
-LoaderLock::Turn LoaderLock::waitForTurn(std::chrono::milliseconds patience) {
+/* A refused request is made again until the game goes on. A loader that ends meanwhile makes none any more, so the menu
+ * never leaves for nobody. */
+LoaderLock::Turn LoaderLock::waitForTurn(const Patience &patience, const std::function<bool()> &hasRoom) {
     constexpr auto longLeave = 10s;
     if (take()) {
         return Turn::Free;
@@ -94,31 +96,53 @@ LoaderLock::Turn LoaderLock::waitForTurn(std::chrono::milliseconds patience) {
     if (other.state == State::Unknown || other.state == State::Left) {
         return Turn::TooOld;
     }
-    if (other.state == State::Starting) {
-        return Turn::Starting;
+    if (other.state == State::Running && hasRoom && !hasRoom()) {
+        return Turn::NoRoom;
     }
-    log("lock: a menu is in the game already, asking it to make room");
-    const uint32_t number = std::max(other.refused + 1, 1U);
-    ask(number);
+    log("lock: another loader is there already, asking it to make room");
+    const uint32_t mine = readNumber(newestAt) + 1;
+    writeNumber(newestAt, mine);
     const Clock::time_point start = Clock::now();
+    Clock::time_point lastAsked = start;
+    uint32_t number = std::max(other.refused + 1, 1U);
+    ask(number);
     bool isTold = false;
-    while (!take()) {
-        const Record now = read();
-        const auto waited = Clock::now() - start;
-        if (now.refused == number) {
-            return now.refusal == Refusal::CodeChanged ? Turn::CodeChanged : Turn::NotNow;
-        }
-        if (now.state != State::Leaving && waited >= patience) {
-            ask(0);
-            return Turn::NotNow;
-        }
-        if (now.state == State::Leaving && waited >= longLeave && !isTold) {
+    const auto tellOnce = [&isTold](const char *message) {
+        if (!isTold) {
+            notify(message);
             isTold = true;
-            notify("The menu before this one is still leaving. Go back to the game.");
         }
-        std::this_thread::sleep_for(pause);
+    };
+    for (;; std::this_thread::sleep_for(pause)) {
+        if (readNumber(newestAt) != mine) {
+            return Turn::Overtaken;
+        }
+        if (take()) {
+            return Turn::MadeRoom;
+        }
+        const Record now = read();
+        const auto unanswered = Clock::now() - lastAsked;
+        if (now.refused == number) {
+            if (now.refusal == Refusal::CodeChanged) {
+                return Turn::CodeChanged;
+            }
+            if (Clock::now() - start >= patience.standstill) {
+                return Turn::NotNow;
+            }
+            tellOnce("Go back to the game, then the new menu loads.");
+            number++;
+            ask(number);
+            lastAsked = Clock::now();
+        } else if (now.state == State::Leaving) {
+            if (Clock::now() - start >= longLeave) {
+                tellOnce("The menu before this one is still leaving. Go back to the game.");
+            }
+        } else if (const bool isStarting = now.state == State::Starting;
+                   unanswered >= (isStarting ? patience.starting : patience.answer)) {
+            ask(0);
+            return isStarting ? Turn::Starting : Turn::NotNow;
+        }
     }
-    return Turn::MadeRoom;
 }
 
 void LoaderLock::tell(State state) {

@@ -99,7 +99,7 @@ class PngReader {
         if (width == 0 || height == 0) {
             return damaged;
         }
-        if (width > mostPngSide || height > mostPngSide || width * height > mostPngPixels) {
+        if (width > mostPictureSide || height > mostPictureSide || width * height > mostPicturePixels) {
             return "it has too many pixels";
         }
         const uint8_t bits = data[8];
@@ -205,7 +205,7 @@ class PngReader {
 
 } // namespace
 
-PngFile readPng(std::span<const uint8_t> bytes) {
+PictureFile readPng(std::span<const uint8_t> bytes) {
     PngReader reader;
     if (const char *const problem = reader.read(bytes)) {
         return {.image = {}, .problem = problem};

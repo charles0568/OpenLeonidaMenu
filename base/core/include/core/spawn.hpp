@@ -21,6 +21,12 @@ void stopPropSpawning();
 void stopVehicleSpawning();
 void stopClothes();
 
+/* Whether a person, an object or a vehicle is on its way. */
+bool isSpawning();
+bool isPersonSpawning();
+bool isPropSpawning();
+bool isVehicleSpawning();
+
 /* Call once per game frame while the player can play. */
 void updatePersonSpawning();
 void updatePropSpawning();

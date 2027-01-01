@@ -2,13 +2,16 @@
 
 #include "core/list.hpp"
 #include "core/name.hpp"
+#include "core/translation.hpp"
 #include "ol/game_text.hpp"
 #include "ol/hash.hpp"
-#include "ol/translation.hpp"
+#include "ol/text.hpp"
 
 namespace ol {
 
 namespace {
+
+/* The names here are the same in every language. */
 
 /* Those of one make. */
 struct Make {
@@ -125,14 +128,14 @@ struct Entry : VehicleInfo {
               .model = model,
               .englishName = englishName,
               .make = makeOf(model),
-              .picture = {.name = hashOf(Name("grid_sml_l_veh_", modelName).text)},
-              .textKey = textKeyOf(Name("vehiclespec_", modelName, "_base_spec_item").text),
+              .picture = {.name = hashOf(JoinedName("grid_sml_l_veh_", modelName).text)},
+              .textKey = textKeyOf(JoinedName("vehiclespec_", modelName, "_base_spec_item").text),
               .kind = kind,
           } {}
 
     [[nodiscard]] constexpr Entry withPicture(const char *name) const {
         Entry copy = *this;
-        copy.picture.name = hashOf(Name("grid_sml_l_veh_", name).text);
+        copy.picture.name = hashOf(JoinedName("grid_sml_l_veh_", name).text);
         return copy;
     }
 
@@ -553,16 +556,6 @@ constexpr bool hasEachMadeModelOnce() {
 
 static_assert(hasEachMadeModelOnce(), "a model is in the table of makes twice, or is not a vehicle of the list");
 
-/* Whether it has nothing but ASCII, so no Chinese. */
-bool isPlain(const char *text) {
-    for (; *text != '\0'; text++) {
-        if (static_cast<uint8_t>(*text) >= 0x80) {
-            return false;
-        }
-    }
-    return true;
-}
-
 } // namespace
 
 List<const VehicleInfo> allVehicles() {
@@ -584,8 +577,9 @@ const VehicleInfo *infoOf(VehicleModel model) {
 
 const char *nameOf(const VehicleInfo &info) {
     const char *text = gameText(info.textKey);
-    /* A game in Chinese can have English names too, maybe not written as here. The translations only know these. */
-    return text && !(isTranslated() && isPlain(text)) ? text : info.englishName;
+    /* A language with names of its own finds them by the English one. The game may write that in a slightly other way.
+     */
+    return text && (!hasOwnNames() || hasAsianLetters(text)) ? text : info.englishName;
 }
 
 const char *nameOf(VehicleKind kind) {

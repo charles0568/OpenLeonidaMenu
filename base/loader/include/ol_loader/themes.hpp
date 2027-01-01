@@ -2,19 +2,21 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 #include "core/theme_box.hpp"
 #include "ol_loader/process.hpp"
 
-/* The themes that the player puts on the console: a folder for each, with a theme.toml, a header.png and a footer.png.
- * Any of the three may be missing. What cannot be used is left out, with a line in the log. */
+/* The themes that the player puts on the console: a folder for each, with a theme.toml and a header.png. Either may be
+ * missing. What cannot be used is left out, with a line in the log. */
 
 namespace ol::loader {
 
-/* Fills in the list, sorted by name, and makes the folder for them if there is none. */
-void readThemes(const std::string &folder, ThemeBox &box);
+/* Fills in the list, sorted by name, and makes the folder for them if there is none. What a theme leaves out comes from
+ * the text of the default one. */
+void readThemes(const std::string &folder, std::string_view defaultText, ThemeBox &box);
 
-/* Gives the core the pictures of the theme that it asks for. */
+/* Gives the core the header of the theme that it asks for. */
 class ThemePictures {
   public:
     ThemePictures(const Process &process, uint64_t box, std::string folder)
@@ -23,8 +25,6 @@ class ThemePictures {
     void poll();
 
   private:
-    [[nodiscard]] bool give(const OwnTheme &theme, const char *file, int32_t height, size_t place) const;
-
     Process process_;
     uint64_t box_;
     std::string folder_;

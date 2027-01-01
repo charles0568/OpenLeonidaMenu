@@ -29,8 +29,8 @@ class CodeHooks {
     /* A place in the game's code that leads to a trampoline. */
     struct Installed {
         uint64_t place;
-        CallCode before;
-        CallCode after;
+        JumpCode before;
+        JumpCode after;
     };
 
     [[nodiscard]] std::vector<Installed> installed() const;

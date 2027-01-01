@@ -2,14 +2,16 @@
 
 #include "core/api_pages.hpp"
 #include "core/api_shortcuts.hpp"
+#include "core/feedback.hpp"
 #include "core/host.hpp"
 #include "core/keyboard.hpp"
 #include "core/notice.hpp"
-#include "core/page_tree.hpp"
 #include "core/picture_data.hpp"
 #include "core/preview.hpp"
+#include "core/question.hpp"
 #include "core/search.hpp"
 #include "core/shared.hpp"
+#include "core/store.hpp"
 #include "core/texture_abi.hpp"
 #include "core/wheel.hpp"
 #include "ol/feature.hpp"
@@ -69,6 +71,7 @@ struct Refusal {
         : status(status), error(error), message(message) {}
 };
 
+/* The texts here are the same in every language. */
 constexpr Refusal pageGone = {404, "page_gone", "This page is not there any more."};
 constexpr Refusal rowGone = {404, "row_gone", "This row is not there any more."};
 constexpr Refusal notInGame = {409, "not_in_game", "The player is not in the game now."};
@@ -96,15 +99,19 @@ bool wasClosed;
 bool setValue(const Item &item, const Request &request) {
     const uint32_t before = hashOfValue(item);
     const bool isSwitch = request.kind == ApiBox::Value::Switch;
-    if (item.kind() != ItemKind::Toggle && isSwitch) {
+    if (!item.isSwitch() && isSwitch) {
+        return false;
+    }
+    if ((item.kind() == ItemKind::Color) != (request.kind == ApiBox::Value::Color)) {
         return false;
     }
     switch (item.kind()) {
     case ItemKind::Toggle:
+    case ItemKind::ToggleGroup:
         if (!isSwitch) {
             return false;
         }
-        item.toggle() = request.value != 0.0;
+        item.switchTo(request.value != 0.0);
         break;
     case ItemKind::Number: {
         const auto &[value, range, unit] = item.number();
@@ -124,6 +131,15 @@ bool setValue(const Item &item, const Request &request) {
             return false;
         }
         *index = chosen;
+        break;
+    }
+    case ItemKind::Color: {
+        const auto color = static_cast<uint32_t>(request.value);
+        const Setting *const setting = settingFor(item);
+        if (color == noColor && !(setting && setting->canBeNoColor())) {
+            return false;
+        }
+        item.pickedColor() = color;
         break;
     }
     default:
@@ -148,13 +164,20 @@ Refusal useRow(JsonWriter &json, const Navigation &navigation, const Request &re
     if (!item->isAvailable()) {
         return notAvailable;
     }
+    if (item->isDisabled()) {
+        return {409, "disabled", whyDisabled(*item)};
+    }
     const uint32_t messages = lastMessage.count;
+    const ProgramInUse program(request.saysYes != 0);
     if (request.call == ApiBox::Call::Set) {
         if (!setValue(*item, request)) {
             return wrongValue;
         }
     } else if (useItem(*item) == ItemUse::Nothing) {
         return nothingToPress;
+    }
+    if (const char *const question = ProgramInUse::question()) {
+        return {409, "asks", question};
     }
     json.object([&] {
         json.field("ok", true);
@@ -592,6 +615,13 @@ void resetApi() {
     isListening = false;
     listenersBefore = 0;
     lastMessage = {};
+    box().gameFrames = 0;
+    box().menuFrames = 0;
+}
+
+void countFrames(uint32_t ofGame) {
+    box().gameFrames = box().gameFrames + ofGame;
+    box().menuFrames = box().menuFrames + 1;
 }
 
 void closeApi() {

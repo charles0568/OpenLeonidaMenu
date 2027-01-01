@@ -51,7 +51,7 @@ The same as Cross does with it in the menu:
 
 | Row | On the wheel |
 |---|---|
-| `Toggle` | switches it, and shows whether it is on |
+| `Toggle`, `ToggleGroup` | switches it, and shows whether it is on |
 | `Action`, or any row with `onConfirm` | does it |
 | `Choice` | goes to the next one |
 | `Submenu` | opens the menu on that page |
@@ -60,5 +60,7 @@ A row that the menu no longer has gets no slice. It can still be taken off while
 
 ## While it is on the screen
 
-`isQuickWheelOpen()` tells whether it is. The game goes on, but it does not get the right stick, Circle, L1, R1, and
-the buttons that opened the wheel. `padInput()` does not have them either, so no feature reacts to them.
+The game nearly stands still, also while the player arranges the wheel: it runs at [`World::slowest`](world.md#slow-motion).
+
+`isQuickWheelOpen()` tells whether it is there. The game does not get the right stick, Circle, L1, R1, and the buttons
+that opened the wheel. `padInput()` does not have them either, so no feature reacts to them.

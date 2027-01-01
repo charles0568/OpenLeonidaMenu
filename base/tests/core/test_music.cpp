@@ -1,4 +1,5 @@
 #include "check.hpp"
+#include "fake_texts.hpp"
 #include "game.hpp"
 
 #include "ol/ol.hpp"
@@ -44,7 +45,7 @@ struct SoundMixer {
         box.songCount = 2;
         std::strcpy(box.names[0], "First");
         std::strcpy(box.names[1], "Second");
-        Music::replaceStation(station);
+        Music::replaceStations({&station, 1});
     }
 
     /* One step of the game's sound, which plays its own at 0.1. */
@@ -77,7 +78,7 @@ TEST(playsMusicInPlaceOfAStation) {
     CHECK_EQUAL(mixer.box.wanted.framesRead, 256U);
 
     mixer.next();
-    Music::replaceStation(0);
+    Music::replaceStations({});
     ol_core_sound(&radio, true);
     CHECK_EQUAL(mixer.buffers[0][0], 0.1F);
 }
@@ -164,6 +165,37 @@ TEST(tellsHowASongIsGoing) {
     CHECK(Music::state() == Music::State::Stopped);
 }
 
+TEST(namesASongByItsTitle) {
+    test::start();
+    const SoundMixer mixer;
+    std::strcpy(mixer.box.tags[0].title, "My Song");
+    std::strcpy(mixer.box.tags[0].artist, "The Band");
+    CHECK_EQUAL(Music::songName(0), "First");
+    CHECK_EQUAL(Music::songTitle(0), "My Song");
+    CHECK_EQUAL(Music::songArtist(0), "The Band");
+    CHECK_EQUAL(Music::songTitle(1), "Second");
+    CHECK_EQUAL(Music::songArtist(1), "");
+    CHECK_EQUAL(Music::songTitle(2), "");
+    CHECK_EQUAL(Music::songArtist(-1), "");
+}
+
+TEST(namesASongByItsFileWhenTheGameLacksTheLetters) {
+    test::start();
+    const SoundMixer mixer;
+    std::strcpy(mixer.box.tags[0].title, "\u6771\u4eac");
+    std::strcpy(mixer.box.tags[0].artist, "\u30d0\u30f3\u30c9");
+    CHECK_EQUAL(Music::songTitle(0), "First");
+    CHECK_EQUAL(Music::songArtist(0), "");
+
+    constexpr auto crowbar = static_cast<uint32_t>(Weapon::Crowbar);
+    test::FakeTexts texts;
+    texts.plain.textOrCount = "\u30d0\u30fc\u30eb";
+    texts.groups[test::FakeTexts::groupOf(crowbar)].put(3, crowbar, texts.plain);
+    test::frames(60);
+    CHECK_EQUAL(Music::songTitle(0), "\u6771\u4eac");
+    CHECK_EQUAL(Music::songArtist(0), "\u30d0\u30f3\u30c9");
+}
+
 TEST(readsTheFolderAgain) {
     test::start();
     const SoundMixer mixer;
@@ -172,4 +204,21 @@ TEST(readsTheFolderAgain) {
     CHECK(Music::isReadingFolder());
     mixer.box.list = mixer.box.wanted.list;
     CHECK(!Music::isReadingFolder());
+}
+
+TEST(playsMusicInPlaceOfSeveralStations) {
+    test::start();
+    SoundMixer mixer;
+    const uint16_t numbers[] = {station, station + 1};
+    Music::replaceStations(numbers);
+    for (const uint16_t number : numbers) {
+        Sound radio(number);
+        mixer.next();
+        ol_core_sound(&radio, true);
+        CHECK_EQUAL(mixer.buffers[0][0], 0.5F);
+    }
+    Sound silent(0); /* the number of a sound without a station */
+    mixer.next();
+    ol_core_sound(&silent, true);
+    CHECK_EQUAL(mixer.buffers[0][0], 0.1F);
 }

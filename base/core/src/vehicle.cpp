@@ -1,4 +1,5 @@
 #include "ol/vehicle.hpp"
+#include "ol/feedback.hpp"
 
 #include "core/objects.hpp"
 #include "ol/game.hpp"
@@ -65,10 +66,26 @@ void Vehicle::repairEngine() const {
     natives::vehicleStartEngine.call(handle(), true, true, 0);
 }
 
+bool Vehicle::hasTrailer() const {
+    return *this && natives::vehicleHasTrailer.call<bool>(handle());
+}
+
+void Vehicle::attachTrailer(const Vehicle &trailer) const {
+    natives::vehicleAttachTrailer.call(handle(), trailer.handle(), 0);
+}
+
+void Vehicle::detachTrailer() const {
+    natives::vehicleDetachTrailer.call(handle());
+}
+
+void Vehicle::dropLoad() const {
+    natives::vehicleDropLoad.call(handle(), handle());
+}
+
 void Vehicle::explode() const {
     const ScriptScope script; /* without one this crashes */
     if (!script) {
-        showHelp("The game is not ready for that. Try again in a moment.");
+        showProblem("The game is not ready for that. Try again in a moment.");
         return;
     }
     natives::vehicleExplode.call(handle(), true, 0, 0, 0);

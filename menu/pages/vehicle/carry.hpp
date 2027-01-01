@@ -5,6 +5,8 @@
 /* Takes the nearest vehicle along. */
 namespace carry {
 
+enum class Mode : int32_t { Off, Above, Roof, Behind };
+
 extern int32_t mode;
 extern const char *const modeNames[];
 
@@ -15,7 +17,7 @@ void reset();
 void update();
 
 inline constexpr auto needed =
-    ol::listOf<ol::nearbyNeeds, ol::Entity::velocityNeeds, menu::natives::entityAttach, menu::natives::entityDetach,
+    ol::listOf<ol::nearbyNeeds, ol::Entity::velocityNeeds, menu::natives::entityAttach, ol::natives::entityDetach,
                menu::natives::entityAttached, menu::natives::entityAttachedTo, ol::natives::lastVehicle>;
 
 } // namespace carry

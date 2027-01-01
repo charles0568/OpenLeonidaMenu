@@ -19,6 +19,10 @@
 namespace check {
 
 bool add(void (*test)());
+
+/* What the program does in place of the tests when it is started with this word. */
+bool addCommand(const std::string &word, void (*run)());
+
 void fail(const char *file, int line, const std::string &message);
 
 template <typename T> std::string describe(const T &value) {

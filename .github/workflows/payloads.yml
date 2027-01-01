@@ -1,7 +1,9 @@
 # Keeps payloads.json up to date, from which PS5 Payload Manager installs and updates the full menu:
 #   https://raw.githubusercontent.com/<owner>/<repository>/payloads/payloads.json
 #
-# It builds nothing and changes no release. It only writes that one file, on a branch of its own named "payloads".
+# Beside it, the file VERSION has only the version, such as 1.2.3. The menu looks at that one, see UPDATE_URL.
+#
+# It builds nothing and changes no release. It only writes these files, on a branch of its own named "payloads".
 # GitHub takes this workflow from the commit of the release's tag, so it has to be on the branch of the full menu too.
 name: PS5 Payload Manager
 
@@ -43,7 +45,8 @@ jobs:
             git switch --orphan payloads
           fi
           cp "$RUNNER_TEMP/payloads.json" payloads.json
-          git add payloads.json
+          jq -r '.payloads[0].version | ltrimstr("v")' payloads.json > VERSION
+          git add payloads.json VERSION
           if git diff --cached --quiet; then
             echo "Nothing changed."
             exit 0

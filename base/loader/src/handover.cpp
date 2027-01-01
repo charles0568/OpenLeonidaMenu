@@ -24,7 +24,9 @@ void Handover::begin() {
         lock_.refuse(LoaderLock::Refusal::CodeChanged);
         return;
     }
-    log("handover: another loader wants to take over");
+    if (Clock::now() >= quietUntil_) {
+        log("handover: another loader wants to take over");
+    }
     ask(true);
     deadline_ = Clock::now() + patience_;
     step_ = Step::Asking;
@@ -47,7 +49,11 @@ void Handover::waitForCore() {
 }
 
 void Handover::giveUp() {
-    log("handover: the core did not answer, the menu stays");
+    constexpr std::chrono::seconds betweenRequests{2};
+    if (Clock::now() >= quietUntil_) {
+        log("handover: the core does not answer, the menu stays until the game goes on");
+    }
+    quietUntil_ = Clock::now() + patience_ + betweenRequests;
     lock_.refuse(LoaderLock::Refusal::NotNow);
     step_ = Step::Idle;
 }

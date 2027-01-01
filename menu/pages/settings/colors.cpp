@@ -4,69 +4,48 @@ using namespace ol;
 
 namespace {
 
-constexpr IntRange channelRange = {.min = 0, .max = 255, .step = 5, .initial = 0};
-
-int32_t part; /* index into coloredPartNames */
-int32_t red;
-int32_t green;
-int32_t blue;
-
-uint32_t currentColor() {
+uint32_t shownColor(const Item &item) {
+    const auto part = static_cast<int32_t>(&item.pickedColor() - config.theme.colors);
     return colorOf(config.theme, static_cast<ColoredPart>(part));
 }
 
-/* The sliders follow the color that the part has now. */
-void readColor() {
-    const uint32_t color = currentColor();
-    red = static_cast<int32_t>((color >> 16U) & 0xFFU);
-    green = static_cast<int32_t>((color >> 8U) & 0xFFU);
-    blue = static_cast<int32_t>(color & 0xFFU);
+void writeColor(TextWriter &out, const Item &item) {
+    if (item.pickedColor() == noColor) {
+        out.write("Theme");
+    } else {
+        out.append(HexColor{item.pickedColor()});
+    }
 }
 
-void writeColor(const Item & /*item*/) {
-    config.theme.colors[part] =
-        rgb(static_cast<uint32_t>(red), static_cast<uint32_t>(green), static_cast<uint32_t>(blue));
-}
-
-constexpr Item colorItems[] = {
-    Choice("Part", part, coloredPartNames).onChange([](const Item & /*item*/) { readColor(); }),
-    Number("Red", red, channelRange).onChange(writeColor),
-    Number("Green", green, channelRange).onChange(writeColor),
-    Number("Blue", blue, channelRange).onChange(writeColor),
-    Info("Colour",
-         [](TextWriter &out) {
-             const uint32_t own = config.theme.colors[part];
-             if (own == noColor) {
-                 out.append("of the theme");
-             } else {
-                 out.append(HexColor{own});
-             }
-         })
-        .color([](const Item & /*item*/) { return currentColor(); }),
-    Action("Use the colour of the theme",
-           [] {
-               config.theme.colors[part] = noColor;
-               readColor();
-           }),
+struct PartItems {
+    Item all[coloredPartCount];
 };
 
-constexpr Page ownColorsPage = {
-    .title = "Own Colours",
-    .items = colorItems,
-    .opened = [](const Page & /*page*/) { readColor(); },
-};
+/* A row for each part of the menu. */
+constexpr PartItems partItems = [] {
+    PartItems items;
+    for (int32_t i = 0; i < coloredPartCount; i++) {
+        items.all[i] = ColorPicker(coloredPartNames[i], config.theme.colors[i])
+                           .color(shownColor)
+                           .shows(writeColor)
+                           .about("Square goes back to the colour of the theme");
+    }
+    return items;
+}();
+
+constexpr Page ownColorsPage = {.title = "Own Colours", .items = partItems.all};
 
 constexpr Item items[] = {
     Submenu("Own colours", ownColorsPage).about("A colour of your own for each part of the menu"),
-    Number("Bar opacity", config.theme.barOpacity, layout::barOpacity, "%")
-        .about("At 100 % you cannot see the game through it"),
     Number("Background opacity", config.theme.backgroundOpacity, layout::backgroundOpacity, "%")
-        .about("At 100 % you cannot see the game through it"),
-    Choice("Title font", config.theme.titleFont, fontNames),
-    Choice("Option font", config.theme.rowFont, fontNames),
-    Action("Reset colours and fonts", resetColorsAndFonts),
+        .shows(orOfTheme)
+        .about("At 100% you cannot see the game through it"),
+    Choice("Title font", config.theme.titleFont, fontNames).about("For the name of the page at the top"),
+    Choice("Row font", config.theme.rowFont, fontNames).foundBy("option text").about("For the rows of the menu"),
+    Action("Reset colours and fonts", resetColorsAndFonts)
+        .about("Everything on this page goes back to its first value; the theme stays"),
 };
 
 } // namespace
 
-const Page colorsPage = {.title = "Colours & Fonts", .items = items};
+const Page colorsPage = {.title = "Colours & fonts", .items = items};

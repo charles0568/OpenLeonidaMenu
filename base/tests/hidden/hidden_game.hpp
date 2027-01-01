@@ -94,24 +94,12 @@ inline LoadedCore coreWith(Trampolines &trampolines) {
             .codeSize = remote::pageSize};
 }
 
-inline constexpr std::array calls = {addresses::frameHook, addresses::secondFrameHook};
-
-/* A game whose code can be read, with the two calls that give the frames. */
+/* A game whose code can be read. */
 class ReadableGame : public HiddenGame {
   public:
-    explicit ReadableGame(const Build &build = builds[0]) : HiddenGame(build, Code::Readable) {
-        for (const AddressId call : calls) {
-            const uint64_t address = game().address(call);
-            putCode(call, encodeCall(address, game().address(addresses::lockAcquire)));
-        }
-    }
+    explicit ReadableGame(const Build &build = builds[0]) : HiddenGame(build, Code::Readable) {}
 
-    void putCode(AddressId place, const CallCode &code) const { codeAt(place) = code; }
-    [[nodiscard]] CallCode &codeAt(AddressId place) const {
-        return *reinterpret_cast<CallCode *>(game().address(place));
-    }
-
-    /* Close enough for a call: the zeros after the code. */
+    /* Close enough for a jump: the zeros after the code. */
     [[nodiscard]] LoadedCore core() const {
         auto *const room = reinterpret_cast<Trampolines *>(game().address(addresses::codeEnd));
         return coreWith(*room);

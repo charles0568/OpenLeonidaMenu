@@ -74,6 +74,9 @@ const char *finishOf(const WeaponPart &part);
  * not. */
 uint32_t colorOf(const WeaponPart &part);
 
+/* How many rounds a magazine holds, or 0 for a part that holds none. */
+int32_t roundsIn(const WeaponPart &part);
+
 /* A gun that somebody carries. Get one with person.inventory().gun(weapon). Of several of the same kind, it is the one
  * in the hands, or else one on the body. */
 class Gun {

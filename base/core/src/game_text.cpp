@@ -36,6 +36,8 @@ struct Text {
     uintptr_t forms;
 };
 
+static_assert(sizeof(AddedText) >= sizeof(Text), "the game reads one where it expects the other");
+
 /* The table comes after a list of the blocks of memory that the file has. */
 HashTable<Slot> tableOf(uintptr_t file) {
     const uintptr_t header = memory::readPointer(file + 0x8);
@@ -114,6 +116,39 @@ void TextReplacement::undo() {
         if (place != 0 && memory::readPointer(place) == reinterpret_cast<uintptr_t>(text_)) {
             memory::write<uintptr_t>(place, before_);
         }
+    }
+    *this = {};
+}
+
+/* The game may look for a text at any time, so the entry is complete before its tag says that it is there. */
+void AddedText::show(const TextFile &file, uint32_t key, const char *text) {
+    if (key != key_) {
+        undo();
+    }
+    const HashTable<Slot> table(file.first_, file.groups_);
+    if (table.find(key).text != 0) {
+        text_ = key == key_ ? text : text_;
+        return;
+    }
+    const HashTable<Slot>::Place place = table.freePlaceFor(key);
+    if (place.slot == 0) {
+        return;
+    }
+    kind_ = addresses::textPlain.get();
+    text_ = text;
+    key_ = key;
+    if (memory::write<Slot>(place.slot, {.key = key, .text = reinterpret_cast<uintptr_t>(this)})) {
+        __atomic_thread_fence(__ATOMIC_RELEASE);
+        memory::write<uint8_t>(place.tag, static_cast<uint8_t>(key & 0x7fU));
+    }
+}
+
+/* The game may have loaded its texts again since, and then there is nothing to undo. */
+void AddedText::undo() {
+    const TextFile file = TextFile::with(key_);
+    const HashTable<Slot>::Place place = HashTable<Slot>(file.first_, file.groups_).placeOf(key_);
+    if (place.slot != 0 && memory::read<Slot>(place.slot).text == reinterpret_cast<uintptr_t>(this)) {
+        memory::write<uint8_t>(place.tag, HashTable<Slot>::Group::empty);
     }
     *this = {};
 }

@@ -8,7 +8,6 @@
 #include "core/controls.hpp"
 #include "core/nav.hpp"
 #include "core/notice.hpp"
-#include "core/page_tree.hpp"
 #include "core/wheel.hpp"
 #include "core/wheel_rows.hpp"
 
@@ -49,11 +48,11 @@ class Wheel {
         test::useQuickWheel(false);
     }
 
-    /* Presses Triangle on a row of the page "Inner Page" or the first one. */
-    static void add(const char *label, bool isInner = true) {
+    /* Presses Triangle on a row of a page, or with nullptr of the first one. */
+    static void add(const char *label, const char *page = "Inner") {
         test::openMenu();
-        if (isInner) {
-            CHECK(test::choose("Inner"));
+        if (page) {
+            CHECK(test::choose(page));
         }
         CHECK(test::select(label));
         test::press(buttons::triangle);
@@ -62,7 +61,7 @@ class Wheel {
         test::press(buttons::cross);
         CHECK(!isArrangingWheel());
         test::press(buttons::circle);
-        if (isInner) {
+        if (page) {
             test::press(buttons::circle);
         }
         test::press(test::openCombo);
@@ -131,6 +130,20 @@ TEST(aSwitchOnTheWheel) {
     CHECK(test::game.saved.find("flag=0\n") != std::string::npos);
 }
 
+TEST(aSwitchForSeveralOnTheWheel) {
+    const Wheel wheel;
+    test::frontDoor = true;
+    test::rearDoor = false;
+    Wheel::add("Both", "Doors");
+    Wheel::open();
+    CHECK(test::shows(">Partial<"));
+    test::frame(left, down);
+    CHECK(test::shows(">Let go to switch it on<"));
+    test::frame();
+    CHECK(test::rearDoor);
+    CHECK(test::shows(">Both: On<"));
+}
+
 TEST(theWheelIsKeptInTheSettings) {
     std::string saved;
     {
@@ -159,7 +172,7 @@ TEST(theWheelLeavesTheHudWithTheMenu) {
 
 TEST(aPageOnTheWheelOpensTheMenuThere) {
     const Wheel wheel;
-    Wheel::add("Inner", false);
+    Wheel::add("Inner", nullptr);
     Wheel::open();
     test::frame(left, up);
     CHECK(test::shows(">Let go to open<"));
@@ -178,7 +191,7 @@ TEST(theGameDoesNotSeeWhatOpensTheWheel) {
     CHECK_EQUAL(test::frame(hold), hold); /* there is nothing on it */
     CHECK(!padInput().isPressed(left));
     CHECK(!isQuickWheelOpen());
-    CHECK(test::game.help.find("The quick wheel is empty") != std::string::npos);
+    CHECK(test::game.message.find("The quick wheel is empty") != std::string::npos);
     test::frame();
     Wheel::add("Flag");
 
@@ -354,7 +367,7 @@ TEST(theHintTellsWhatCanBeAdded) {
 TEST(theRingHasASliceForEachRow) {
     const Wheel wheel;
     Wheel::add("Flag");
-    Wheel::add("Inner", false);
+    Wheel::add("Inner", nullptr);
     Wheel::open();
     test::frame(left, right);
     CHECK(test::shows(">Let go to open<")); /* the lower half begins there */
@@ -380,13 +393,13 @@ TEST(theWheelOpensInEitherOrder) {
 TEST(theRowsOfTheWheelCanBeArranged) {
     const Wheel wheel;
     Wheel::add("Flag");
-    Wheel::add("Inner", false);
+    Wheel::add("Inner", nullptr);
     test::openMenu();
     CHECK(test::choose("Wheel"));
     test::frame();
     CHECK(test::shows(">2 of 40<"));
     CHECK(test::choose("Arrange the wheel"));
-    test::frame();
+    test::frames(3);
     CHECK(test::shows(">Left / Right: move it<"));
     CHECK(!test::shows(">Arrange the wheel<")); /* the menu makes room */
     test::frame(0, up);
@@ -468,23 +481,6 @@ TEST(aRowThatIsGoneHasNoSlice) {
     CHECK(test::shows("gone (gone)"));
     test::press(buttons::square);
     CHECK_EQUAL(wheelRows.on(0).size(), 1);
-}
-
-TEST(aWheelFromAnOlderVersionKeepsItsRows) {
-    const auto textOf = [](uint32_t number) {
-        constexpr std::string_view digits = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_";
-        std::string text;
-        for (int32_t shift = 30; shift >= 0; shift -= 6) {
-            text += digits[(number >> static_cast<uint32_t>(shift)) & 0x3fU];
-        }
-        return text;
-    };
-    const Page &page = menuDefinition.firstPage.items[0].page();
-    const RowKey key = keyOf(page, page.items[0]);
-    const std::string saved = textOf(key.page) + textOf(key.row) + "000001000001" + std::string(72, '0');
-    const Wheel wheel(("quick_wheel=" + saved + "\n").c_str());
-    CHECK_EQUAL(wheelRows.on(0).size(), 1);
-    CHECK_EQUAL(wheelRows.on(0).at(0), RowPath("inner/flag"));
 }
 
 TEST(aRowFromASearchGoesOnTheWheel) {
@@ -639,7 +635,7 @@ TEST(aNewRowGoesToTheNextPageWithRoom) {
     CHECK(test::game.saved.find("quick_wheel_rows=garage/row_1_1|garage/row_1_2|") != std::string::npos);
 
     /* That page was shown last. */
-    Wheel::add("Inner", false);
+    Wheel::add("Inner", nullptr);
     CHECK_EQUAL(wheelRows.on(2).at(1), RowPath("inner"));
 }
 
@@ -747,50 +743,4 @@ TEST(placesAmongAllPagesAreThoseOfOneList) {
             CHECK(now == expected);
         }
     }
-}
-
-/* --- Finding rows ---------------------------------------------------------------------------- */
-
-namespace {
-
-bool first;
-bool second;
-int32_t openings;
-extern const Page rootPage;
-constexpr Item leafItems[] = {Toggle("Same", first), Section("Other"), Toggle("Same", second)};
-constexpr Page leafPage = {
-    .title = "Leaf",
-    .items = leafItems,
-    .opened = [](const Page & /*page*/) { openings++; },
-    .hasFixedRows = true,
-};
-constexpr Page changingPage = {
-    .title = "Changing",
-    .items = leafItems,
-    .opened = [](const Page & /*page*/) { openings++; },
-};
-constexpr Item branchItems[] = {Submenu("Back", rootPage), Submenu("Leaf", leafPage)};
-constexpr Page branchPage = {.title = "Branch", .items = branchItems};
-constexpr Item rootItems[] = {
-    Section("Pages"),
-    Submenu("Changing", changingPage),
-    Submenu("Branch", branchPage),
-    Submenu("Again", branchPage),
-};
-constexpr Page rootPage = {.title = "Root", .items = rootItems};
-
-} // namespace
-
-TEST(findsARowByItsPageAndLabel) {
-    openings = 0;
-    const FoundRow row = findRow(rootPage, keyOf(leafPage, leafItems[2]));
-    CHECK(row.page == &leafPage);
-    CHECK(row.item == &leafItems[2]);
-    CHECK_EQUAL(row.stepCount, 2);
-    CHECK_EQUAL(row.steps[0], 2);
-    CHECK_EQUAL(row.steps[1], 1);
-    CHECK(findRow(rootPage, keyOf(leafPage, leafItems[0])).item == leafItems);
-    CHECK(!findRow(rootPage, keyOf(changingPage, leafItems[0])));
-    CHECK(!findRow(rootPage, {}));
-    CHECK_EQUAL(openings, 0);
 }

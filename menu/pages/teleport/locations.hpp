@@ -2,11 +2,42 @@
 
 #include "ol/ol.hpp"
 
-extern const ol::List<const ol::CatalogGroup> placeGroups;
-extern const ol::List<const ol::CatalogGroup> secretGroups;
+/* One list for each kind, such as the shops, with a group for each kind of shop */
+extern const ol::List<const ol::List<const ol::CatalogGroup>> placeGroups;
+extern const ol::List<const ol::CatalogGroup> cardGroups;
+extern const ol::List<const ol::CatalogGroup> collectibleGroups;
+extern const ol::List<const ol::CatalogGroup> sightGroups;
 
 /* What the game calls it, or nullptr when it has no name for it. */
 const char *secretNameOf(const ol::CatalogEntry &entry);
+
+/* Where the game remembers which things the player has. */
+enum class FoundIn : uint8_t { Cards, Jumps, Weapons };
+
+/* A list of things, with what the game calls each of them. */
+struct FoundList {
+    template <size_t size>
+    constexpr FoundList(FoundIn place, const ol::CatalogEntry (&places)[size], const uint32_t (&ids)[size])
+        : place(place), places(places), ids(ids) {}
+
+    FoundIn place;
+    ol::List<const ol::CatalogEntry> places;
+    ol::List<const uint32_t> ids;
+};
+
+/* One where the game only tells how many the player has. */
+struct CountedList {
+    ol::List<const ol::CatalogEntry> places;
+    uint32_t kind = 0;
+};
+
+inline constexpr int32_t mostFound = 720; /* in all the lists */
+inline constexpr int32_t mostCounted = 4;
+extern const ol::List<const FoundList> foundLists;
+extern const ol::List<const CountedList> countedLists;
+
+/* What the list of the safes calls the building of a safe, or nullptr when it is in none of them. */
+const char *nameOfSafeAt(const ol::Vec3 &place);
 
 /* The id of a place is its position: x, y and z in decimetres, 21 bits each. */
 namespace placeId {
@@ -45,7 +76,8 @@ constexpr ol::Vec3 positionOf(const ol::CatalogEntry &entry) {
     };
 }
 
-extern ol::Page locationsPage;
-extern ol::Page stripClubsPage;
-extern ol::Page nightclubsPage;
-extern ol::Page secretsPage;
+extern const ol::Page locationsPage; /* with those used last */
+extern const ol::Feature locationsFeature;
+extern ol::Page collectiblesPage; /* with the cards */
+extern ol::Page sightsPage;
+extern ol::Page progressPage; /* how much of all that the player has */
